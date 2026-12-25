@@ -132,9 +132,14 @@ const decodeEnvelope = Schema.decodeUnknownOption(
 );
 
 interface AgentRow {
-  readonly status: "needsYou" | "running" | "failed";
   readonly title: string;
   readonly detail?: string;
+}
+
+interface AgentGroup {
+  readonly status: "needsYou" | "running" | "failed";
+  readonly heading: string;
+  readonly rows: ReadonlyArray<AgentRow>;
 }
 
 interface Reply {
@@ -142,7 +147,7 @@ interface Reply {
   readonly message?: string;
   /** What Siri says in place of `message` when it shows `agents` on screen. */
   readonly summary?: string;
-  readonly agents?: ReadonlyArray<AgentRow>;
+  readonly agents?: ReadonlyArray<AgentGroup>;
   /** Which machines `agents` leaves out. */
   readonly unreachable?: string;
 }
@@ -259,18 +264,17 @@ async function describeAgents(): Promise<Reply> {
   const active = [...needYou, ...running];
   const described = await Promise.all(active.slice(0, MAX_DESCRIBED_THREADS).map(describeThread));
   const rows = active.map(({ title }, index): AgentRow => {
-    const status = index < needYou.length ? "needsYou" : "running";
     const detail = described[index];
-    return detail === undefined ? { status, title } : { status, title, detail };
+    return detail === undefined ? { title } : { title, detail };
   });
-  const failedRows = failed.map(({ title }): AgentRow => ({ status: "failed", title }));
-  const groups: Array<{ readonly heading: string; readonly rows: ReadonlyArray<AgentRow> }> = [];
+  const groups: AgentGroup[] = [];
   if (needYou.length > 0) {
     const count = needYou.length;
     groups.push({
       heading: m(
         msg`${plural({ count }, { one: part`${{ count }} thread needs you`, other: part`${{ count }} threads need you` })}.`,
       ),
+      status: "needsYou",
       rows: rows.slice(0, count),
     });
   }
@@ -280,6 +284,7 @@ async function describeAgents(): Promise<Reply> {
       heading: m(
         msg`${plural({ count }, { one: part`${{ count }} agent is running`, other: part`${{ count }} agents are running` })}.`,
       ),
+      status: "running",
       rows: rows.slice(needYou.length),
     });
   }
@@ -289,10 +294,10 @@ async function describeAgents(): Promise<Reply> {
       heading: m(
         msg`${plural({ count }, { one: part`${{ count }} thread failed`, other: part`${{ count }} threads failed` })}.`,
       ),
-      rows: failedRows,
+      status: "failed",
+      rows: failed.map(({ title }) => ({ title })),
     });
   }
-  if (groups.length === 0) groups.push({ heading: m(msg("No agents are running.")), rows: [] });
   // Names laptops too: one that is awake but slow to connect can have an agent that waits.
   const labels = unanswered()
     .map(({ environmentLabel }) => environmentLabel)
@@ -301,12 +306,17 @@ async function describeAgents(): Promise<Reply> {
     labels === ""
       ? undefined
       : m(msg`${{ product: "T3 Code" }} couldn't reach ${{ unreachable: labels }}.`);
-  if (unreachable !== undefined) groups.push({ heading: unreachable, rows: [] });
+  const idle = groups.length === 0 ? [m(msg("No agents are running."))] : [];
+  const missing = unreachable === undefined ? [] : [unreachable];
   return {
     ok: true,
-    message: groups.flatMap(({ heading, rows }) => [heading, ...rows.map(spokenRow)]).join(" "),
-    summary: groups.map(({ heading }) => heading).join(" "),
-    agents: [...rows, ...failedRows],
+    message: [
+      ...idle,
+      ...groups.flatMap(({ heading, rows }) => [heading, ...rows.map(spokenRow)]),
+      ...missing,
+    ].join(" "),
+    summary: [...idle, ...groups.map(({ heading }) => heading), ...missing].join(" "),
+    agents: groups,
     ...(unreachable !== undefined && { unreachable }),
   };
 }

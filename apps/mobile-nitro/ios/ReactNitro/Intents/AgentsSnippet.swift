@@ -4,48 +4,63 @@ import SwiftUI
 /// anything the user must see is in here.
 struct AgentsSnippet: View {
   // Siri cuts off a tall card.
-  private static let maxRows = 6
+  private static let maxRows = 3
 
-  let rows: [T3IntentDispatch.AgentRow]
+  let groups: [T3IntentDispatch.AgentGroup]
   let note: String?
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      ForEach(Array(rows.prefix(Self.maxRows).enumerated()), id: \.offset) { _, row in
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          row.status.icon.font(.subheadline).frame(width: 22)
-          VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: row.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-            if let detail = row.detail {
-              Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+    VStack(alignment: .leading, spacing: 16) {
+      ForEach(groups, id: \.status) { group in
+        VStack(alignment: .leading, spacing: 8) {
+          Label {
+            Text(verbatim: group.heading)
+          } icon: {
+            Image(systemName: group.status.symbol)
+          }
+          .font(.footnote.weight(.semibold))
+          .foregroundStyle(group.status.color)
+          .accessibilityAddTraits(.isHeader)
+          ForEach(Array(group.rows.prefix(Self.maxRows).enumerated()), id: \.offset) { _, row in
+            VStack(alignment: .leading, spacing: 2) {
+              Text(verbatim: row.title).font(.subheadline.weight(.semibold))
+              if let detail = row.detail {
+                Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary)
+              }
             }
+            .accessibilityElement(children: .combine)
+          }
+          if group.rows.count > Self.maxRows {
+            Text(verbatim: "+\(group.rows.count - Self.maxRows)")
+              .font(.footnote).foregroundStyle(.secondary)
+              .accessibilityLabel("\(group.rows.count - Self.maxRows) more")
           }
         }
-        .accessibilityElement(children: .combine)
-      }
-      if rows.count > Self.maxRows {
-        Text(verbatim: "+\(rows.count - Self.maxRows)").font(.footnote).foregroundStyle(.secondary)
-          .accessibilityLabel("\(rows.count - Self.maxRows) more")
       }
       if let note {
-        Text(verbatim: note).font(rows.isEmpty ? .subheadline : .footnote)
+        Text(verbatim: note).font(groups.isEmpty ? .subheadline : .footnote)
       }
     }
+    .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding()
   }
 }
 
-extension T3IntentDispatch.AgentRow.Status {
-  @ViewBuilder fileprivate var icon: some View {
+extension T3IntentDispatch.AgentGroup.Status {
+  fileprivate var symbol: String {
     switch self {
-    case .needsYou:
-      Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(.orange)
-        .accessibilityLabel("Needs you")
-    case .running:
-      Image(systemName: "circle.dashed").foregroundStyle(.blue).accessibilityLabel("Running")
-    case .failed:
-      Image(systemName: "xmark.circle.fill").foregroundStyle(.red).accessibilityLabel("Failed")
+    case .needsYou: "exclamationmark.bubble.fill"
+    case .running: "circle.dashed"
+    case .failed: "xmark.circle.fill"
+    }
+  }
+
+  fileprivate var color: Color {
+    switch self {
+    case .needsYou: .orange
+    case .running: .blue
+    case .failed: .red
     }
   }
 }
