@@ -131,9 +131,18 @@ const decodeEnvelope = Schema.decodeUnknownOption(
   ),
 );
 
+interface AgentRow {
+  readonly status: "needsYou" | "running" | "failed";
+  readonly title: string;
+  readonly detail?: string;
+}
+
 interface Reply {
   readonly ok: boolean;
   readonly message?: string;
+  /** What Siri says in place of `message` when it shows `agents` on screen. */
+  readonly summary?: string;
+  readonly agents?: ReadonlyArray<AgentRow>;
 }
 
 /** Resolves once `atom` holds a value; a cold launch has none until its environment loads. */
@@ -179,8 +188,11 @@ async function readCatalog() {
 /** Siri drops line breaks, so a line without an end runs into the next thread's title. */
 const spokenLine = (line: string) => (/[.!?:;…。！？：]$/.test(line) ? line : `${line}.`);
 
-/** The thread's title, with its question or what it is doing when that loads in time. */
-async function describeThread(thread: EnvironmentThreadShell): Promise<string> {
+const spokenRow = ({ title, detail }: AgentRow) =>
+  spokenLine(detail === undefined ? title : `${title}: ${detail}`);
+
+/** The thread's question or what it is doing, when that loads in time. */
+async function describeThread(thread: EnvironmentThreadShell): Promise<string | undefined> {
   const outcome = await Promise.race([
     runAtomCommand(
       appAtomRegistry,
@@ -194,17 +206,17 @@ async function describeThread(thread: EnvironmentThreadShell): Promise<string> {
     new Promise<null>((resolve) => setTimeout(() => resolve(null), DESCRIBE_WITHIN_MS)),
   ]);
   const reply = outcome?._tag === "Success" ? outcome.value : null;
-  if (reply === null || reply.kind === "none" || reply.text === "") return spokenLine(thread.title);
+  if (reply === null || reply.kind === "none" || reply.text === "") return undefined;
   // A guest's message or a subagent's question is not in this thread's reply, and a queued run has
   // said nothing, so an older message would pass for either.
   const request = resolveThreadRequest(thread);
   const relevant =
     reply.kind !== "message" || request === "action" || (request === null && reply.current);
-  return spokenLine(relevant ? `${thread.title}: ${reply.text}` : thread.title);
+  return relevant ? reply.text : undefined;
 }
 
 /** Null when no environment answers; the intent then says what it last knew. */
-async function describeAgents(): Promise<string | null> {
+async function describeAgents(): Promise<Reply> {
   const environmentIds = [...enabledEnvironmentIds(await readCatalog())];
   const live = new Set<EnvironmentId>();
   const unanswered = () =>
@@ -236,7 +248,7 @@ async function describeAgents(): Promise<string | null> {
     }, 250);
     void everyAnswer.then(finish);
   });
-  if (live.size === 0) return null;
+  if (live.size === 0) return { ok: false };
 
   const { needYou, running, failed } = groupAgentThreads({
     threads: appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
@@ -244,47 +256,57 @@ async function describeAgents(): Promise<string | null> {
   });
   const active = [...needYou, ...running];
   const described = await Promise.all(active.slice(0, MAX_DESCRIBED_THREADS).map(describeThread));
-  const lines = [
-    ...described,
-    ...active.slice(MAX_DESCRIBED_THREADS).map(({ title }) => spokenLine(title)),
-  ];
-  const sentences: string[] = [];
+  const rows = active.map(({ title }, index): AgentRow => {
+    const status = index < needYou.length ? "needsYou" : "running";
+    const detail = described[index];
+    return detail === undefined ? { status, title } : { status, title, detail };
+  });
+  const failedRows = failed.map(({ title }): AgentRow => ({ status: "failed", title }));
+  const groups: Array<{ readonly heading: string; readonly rows: ReadonlyArray<AgentRow> }> = [];
   if (needYou.length > 0) {
     const count = needYou.length;
-    sentences.push(
-      m(
+    groups.push({
+      heading: m(
         msg`${plural({ count }, { one: part`${{ count }} thread needs you`, other: part`${{ count }} threads need you` })}.`,
       ),
-      ...lines.slice(0, count),
-    );
+      rows: rows.slice(0, count),
+    });
   }
   if (running.length > 0) {
     const count = running.length;
-    sentences.push(
-      m(
+    groups.push({
+      heading: m(
         msg`${plural({ count }, { one: part`${{ count }} agent is running`, other: part`${{ count }} agents are running` })}.`,
       ),
-      ...lines.slice(needYou.length),
-    );
+      rows: rows.slice(needYou.length),
+    });
   }
   if (failed.length > 0) {
     const count = failed.length;
-    sentences.push(
-      m(
+    groups.push({
+      heading: m(
         msg`${plural({ count }, { one: part`${{ count }} thread failed`, other: part`${{ count }} threads failed` })}.`,
       ),
-      ...failed.map(({ title }) => spokenLine(title)),
-    );
+      rows: failedRows,
+    });
   }
-  if (sentences.length === 0) sentences.push(m(msg("No agents are running.")));
+  if (groups.length === 0) groups.push({ heading: m(msg("No agents are running.")), rows: [] });
   // Names laptops too: one that is awake but slow to connect can have an agent that waits.
   const unreachable = unanswered()
     .map(({ environmentLabel }) => environmentLabel)
     .join(", ");
   if (unreachable !== "") {
-    sentences.push(m(msg`${{ product: "T3 Code" }} couldn't reach ${{ unreachable }}.`));
+    groups.push({
+      heading: m(msg`${{ product: "T3 Code" }} couldn't reach ${{ unreachable }}.`),
+      rows: [],
+    });
   }
-  return sentences.join(" ");
+  return {
+    ok: true,
+    message: groups.flatMap(({ heading, rows }) => [heading, ...rows.map(spokenRow)]).join(" "),
+    summary: groups.map(({ heading }) => heading).join(" "),
+    agents: [...rows, ...failedRows],
+  };
 }
 
 async function describeReply(ref: ThreadRef): Promise<Reply> {
@@ -362,10 +384,8 @@ const expiredReply = (): Reply => ({
 async function perform(request: IntentRequest, expiresAt: number | undefined): Promise<Reply> {
   const expired = () => expiresAt !== undefined && Date.now() >= expiresAt;
   switch (request.action) {
-    case "checkAgents": {
-      const message = await describeAgents();
-      return message === null ? { ok: false } : { ok: true, message };
-    }
+    case "checkAgents":
+      return describeAgents();
     case "readReply":
       return describeReply(request);
     case "openThread": {
