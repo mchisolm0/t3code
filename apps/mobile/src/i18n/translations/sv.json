@@ -569,7 +569,7 @@
   "a8fc51f0b2663813": "Snoozad tråd",
   "01d4c303ea0528cd": "Lossad tråd",
   "c9d86f68f5e2e61f": "Ångra",
-  "026a82cf94a354b1": [["count", "plural", { "one": [["count"], " tråd behöver dig"], "other": [["count"], " trådar behöver dig"] }], ": ", ["titles"], "."],
+  "743024f0460ac170": [["count", "plural", { "one": [["count"], " tråd behöver dig"], "other": [["count"], " trådar behöver dig"] }], "."],
   "9bb047d6ade5eaf3": [["count", "plural", { "one": [["count"], " agent körs"], "other": [["count"], " agenter körs"] }], "."],
   "1a28b44331f06424": [["count", "plural", { "one": [["count"], " tråd misslyckades"], "other": [["count"], " trådar misslyckades"] }], "."],
   "75881a319a659338": "Inga agenter körs.",

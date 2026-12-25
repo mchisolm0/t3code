@@ -569,7 +569,7 @@
   "a8fc51f0b2663813": "Thread adiada",
   "01d4c303ea0528cd": "Thread desafixada",
   "c9d86f68f5e2e61f": "Desfazer",
-  "026a82cf94a354b1": [["count", "plural", { "one": [["count"], " conversa precisa de você"], "other": [["count"], " conversas precisam de você"] }], ": ", ["titles"], "."],
+  "743024f0460ac170": [["count", "plural", { "one": [["count"], " conversa precisa de você"], "other": [["count"], " conversas precisam de você"] }], "."],
   "9bb047d6ade5eaf3": [["count", "plural", { "one": [["count"], " agente em execução"], "other": [["count"], " agentes em execução"] }], "."],
   "1a28b44331f06424": [["count", "plural", { "one": [["count"], " conversa falhou"], "other": [["count"], " conversas falharam"] }], "."],
   "75881a319a659338": "Nenhum agente em execução.",

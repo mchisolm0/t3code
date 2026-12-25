@@ -569,7 +569,7 @@
   "a8fc51f0b2663813": "Hilo pospuesto",
   "01d4c303ea0528cd": "Hilo desfijado",
   "c9d86f68f5e2e61f": "Deshacer",
-  "026a82cf94a354b1": [["count", "plural", { "one": [["count"], " hilo te necesita"], "other": [["count"], " hilos te necesitan"] }], ": ", ["titles"], "."],
+  "743024f0460ac170": [["count", "plural", { "one": [["count"], " hilo te necesita"], "other": [["count"], " hilos te necesitan"] }], "."],
   "9bb047d6ade5eaf3": [["count", "plural", { "one": [["count"], " agente en ejecución"], "other": [["count"], " agentes en ejecución"] }], "."],
   "1a28b44331f06424": [["count", "plural", { "one": [["count"], " hilo falló"], "other": [["count"], " hilos fallaron"] }], "."],
   "75881a319a659338": "No hay agentes en ejecución.",

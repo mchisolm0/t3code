@@ -569,7 +569,7 @@
   "a8fc51f0b2663813": "Fil reporté",
   "01d4c303ea0528cd": "Fil désépinglé",
   "c9d86f68f5e2e61f": "Annuler",
-  "026a82cf94a354b1": [["count", "plural", { "one": [["count"], " fil a besoin de vous"], "other": [["count"], " fils ont besoin de vous"] }], " : ", ["titles"], "."],
+  "743024f0460ac170": [["count", "plural", { "one": [["count"], " fil a besoin de vous"], "other": [["count"], " fils ont besoin de vous"] }], "."],
   "9bb047d6ade5eaf3": [["count", "plural", { "one": [["count"], " agent en cours d’exécution"], "other": [["count"], " agents en cours d’exécution"] }], "."],
   "1a28b44331f06424": [["count", "plural", { "one": [["count"], " fil a échoué"], "other": [["count"], " fils ont échoué"] }], "."],
   "75881a319a659338": "Aucun agent en cours d’exécution.",

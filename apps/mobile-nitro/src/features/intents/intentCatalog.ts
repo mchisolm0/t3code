@@ -56,6 +56,24 @@ export interface IntentCatalogSource {
   }>;
 }
 
+/** Threads on live environments by what Siri says about them, most recently updated first. */
+export function groupAgentThreads(source: Pick<IntentCatalogSource, "live" | "threads">) {
+  const needYou: EnvironmentThreadShell[] = [];
+  const running: EnvironmentThreadShell[] = [];
+  const failed: EnvironmentThreadShell[] = [];
+  for (const thread of newestFirst(filterSearchableThreads(source.threads))) {
+    if (!source.live.has(thread.environmentId)) continue;
+    const status = resolveThreadListRowStatus(thread);
+    if (NEEDS_YOU.has(status)) needYou.push(thread);
+    else if (RUNNING.has(status)) running.push(thread);
+    else if (status === "failed") failed.push(thread);
+  }
+  return { needYou, running, failed };
+}
+
+const newestFirst = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
+  threads.toSorted((left, right) => (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""));
+
 export function buildIntentCatalog(
   source: IntentCatalogSource,
   now: Date,
@@ -68,22 +86,16 @@ export function buildIntentCatalog(
     (thread) => label(thread.environmentId) !== undefined,
   );
 
-  const needYou: string[] = [];
-  let running = 0;
-  let failed = 0;
-  for (const thread of threads) {
-    if (!source.live.has(thread.environmentId)) continue;
-    const status = resolveThreadListRowStatus(thread);
-    if (NEEDS_YOU.has(status)) needYou.push(thread.title);
-    else if (RUNNING.has(status)) running += 1;
-    else if (status === "failed") failed += 1;
-  }
+  const { needYou, running, failed } = groupAgentThreads({ live: source.live, threads });
 
   return {
     updatedAt: now.toISOString(),
-    agents: { needYou, running, failed },
-    threads: threads
-      .toSorted((left, right) => (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""))
+    agents: {
+      needYou: needYou.map((thread) => thread.title),
+      running: running.length,
+      failed: failed.length,
+    },
+    threads: newestFirst(threads)
       .slice(0, MAX_THREADS)
       .map((thread) => {
         const projectTitle = projectTitles.get(`${thread.environmentId}/${thread.projectId}`);

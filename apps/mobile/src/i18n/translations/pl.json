@@ -569,7 +569,7 @@
   "a8fc51f0b2663813": "Wątek uśpiony",
   "01d4c303ea0528cd": "Wątek odpięty",
   "c9d86f68f5e2e61f": "Cofnij",
-  "026a82cf94a354b1": [["count", "plural", { "one": [["count"], " wątek czeka na ciebie"], "few": [["count"], " wątki czekają na ciebie"], "many": [["count"], " wątków czeka na ciebie"], "other": [["count"], " wątku czeka na ciebie"] }], ": ", ["titles"], "."],
+  "743024f0460ac170": [["count", "plural", { "one": [["count"], " wątek czeka na ciebie"], "few": [["count"], " wątki czekają na ciebie"], "many": [["count"], " wątków czeka na ciebie"], "other": [["count"], " wątku czeka na ciebie"] }], "."],
   "9bb047d6ade5eaf3": [["count", "plural", { "one": [["count"], " agent pracuje"], "few": [["count"], " agenci pracują"], "many": [["count"], " agentów pracuje"], "other": [["count"], " agenta pracuje"] }], "."],
   "1a28b44331f06424": [["count", "plural", { "one": [["count"], " wątek zakończył się błędem"], "few": [["count"], " wątki zakończyły się błędem"], "many": [["count"], " wątków zakończyło się błędem"], "other": [["count"], " wątku zakończyło się błędem"] }], "."],
   "75881a319a659338": "Żaden agent nie pracuje.",
