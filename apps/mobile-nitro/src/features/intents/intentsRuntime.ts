@@ -143,6 +143,8 @@ interface Reply {
   /** What Siri says in place of `message` when it shows `agents` on screen. */
   readonly summary?: string;
   readonly agents?: ReadonlyArray<AgentRow>;
+  /** Which machines `agents` leaves out. */
+  readonly unreachable?: string;
 }
 
 /** Resolves once `atom` holds a value; a cold launch has none until its environment loads. */
@@ -292,20 +294,20 @@ async function describeAgents(): Promise<Reply> {
   }
   if (groups.length === 0) groups.push({ heading: m(msg("No agents are running.")), rows: [] });
   // Names laptops too: one that is awake but slow to connect can have an agent that waits.
-  const unreachable = unanswered()
+  const labels = unanswered()
     .map(({ environmentLabel }) => environmentLabel)
     .join(", ");
-  if (unreachable !== "") {
-    groups.push({
-      heading: m(msg`${{ product: "T3 Code" }} couldn't reach ${{ unreachable }}.`),
-      rows: [],
-    });
-  }
+  const unreachable =
+    labels === ""
+      ? undefined
+      : m(msg`${{ product: "T3 Code" }} couldn't reach ${{ unreachable: labels }}.`);
+  if (unreachable !== undefined) groups.push({ heading: unreachable, rows: [] });
   return {
     ok: true,
     message: groups.flatMap(({ heading, rows }) => [heading, ...rows.map(spokenRow)]).join(" "),
     summary: groups.map(({ heading }) => heading).join(" "),
     agents: [...rows, ...failedRows],
+    ...(unreachable !== undefined && { unreachable }),
   };
 }
 
