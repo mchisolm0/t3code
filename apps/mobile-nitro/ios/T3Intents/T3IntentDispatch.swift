@@ -12,6 +12,7 @@ nonisolated enum T3IntentDispatch {
     var message: String?
     var summary: String?
     var agents: [AgentRow]?
+    var unreachable: String?
   }
 
   struct AgentRow: Decodable {
