@@ -217,7 +217,7 @@ async function describeThread(thread: EnvironmentThreadShell): Promise<string | 
   return relevant ? reply.text : undefined;
 }
 
-/** Null when no environment answers; the intent then says what it last knew. */
+/** Not ok when no environment answers; the intent then says what it last knew. */
 async function describeAgents(): Promise<Reply> {
   const environmentIds = [...enabledEnvironmentIds(await readCatalog())];
   const live = new Set<EnvironmentId>();
