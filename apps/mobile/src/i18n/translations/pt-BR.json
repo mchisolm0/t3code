@@ -7713,6 +7713,7 @@
   "0c2779df935273c0": [["title"], " pergunta: ", ["text"]],
   "70691f488c805970": [["title"], " precisa da sua aprovação."],
   "3197439da7ba2e07": [["title"], " precisa da sua aprovação: ", ["text"]],
+  "e421dbd27a5eb2a0": ["A última mensagem de ", ["title"], " não pode ser lida em voz alta. Abra ", ["product"], " para vê-la."],
   "290c694ccd637dd0": [["title"], " ainda está trabalhando. Última mensagem: ", ["text"]],
   "ef47c618019e94e7": [["title"], " diz: ", ["text"]],
   "f9347a0c623c4139": ["O restante está no ", ["product"], "."],

@@ -8356,6 +8356,7 @@
   "0c2779df935273c0": [["title"], " pyta: ", ["text"]],
   "70691f488c805970": [["title"], " wymaga twojej zgody."],
   "3197439da7ba2e07": [["title"], " wymaga twojej zgody: ", ["text"]],
+  "e421dbd27a5eb2a0": ["Ostatniej wiadomości z wątku ", ["title"], " nie można odczytać na głos. Otwórz ", ["product"], ", aby ją zobaczyć."],
   "290c694ccd637dd0": [["title"], " nadal pracuje. Ostatnia wiadomość: ", ["text"]],
   "ef47c618019e94e7": [["title"], " odpowiada: ", ["text"]],
   "f9347a0c623c4139": ["Resztę znajdziesz w ", ["product"], "."],

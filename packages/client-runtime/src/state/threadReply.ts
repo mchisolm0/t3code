@@ -16,27 +16,28 @@ import { resolveActiveThreadRun } from "./threadWorkflows.ts";
 /** About 40 seconds of speech. */
 const MAX_SPOKEN_REPLY = 600;
 
-export type SpokenThreadReply =
-  | { readonly kind: "none"; readonly working: boolean }
+export type SpokenThreadReply = { readonly title: string; readonly working: boolean } & (
+  | { readonly kind: "none" }
   | {
       readonly kind: "question" | "approval" | "message";
+      /** Empty when nothing in it can be read out, such as a message that is only code. */
       readonly text: string;
-      /** The text was cut at a sentence end. */
       readonly shortened: boolean;
-      readonly working: boolean;
-    };
+    }
+);
 
 /** What an assistant such as Siri says for a thread: what it waits on, else its last message. */
 function spokenThreadReply(
   projection: Pick<
     OrchestrationV2ThreadProjection,
-    "messages" | "runs" | "runtimeRequests" | "turnItems"
+    "messages" | "runs" | "runtimeRequests" | "thread" | "turnItems"
   >,
 ): SpokenThreadReply {
+  const { title } = projection.thread;
   const working = resolveActiveThreadRun(projection) !== null;
   const speak = (kind: "question" | "approval" | "message", markdown: string) => {
     const spans = splitReadAloudSpans(readAloudText(markdown, true), MAX_SPOKEN_REPLY);
-    return { kind, text: spans[0]?.text ?? "", shortened: spans.length > 1, working };
+    return { kind, title, text: spans[0]?.text ?? "", shortened: spans.length > 1, working };
   };
   const { approvals, userInputs } = derivePendingThreadRequests(projection);
   const [approval] = approvals;
@@ -48,7 +49,7 @@ function spokenThreadReply(
   const last = projection.messages.findLast(
     ({ role, text }) => role === "assistant" && text.trim() !== "",
   );
-  return last === undefined ? { kind: "none", working } : speak("message", last.text);
+  return last === undefined ? { kind: "none", title, working } : speak("message", last.text);
 }
 
 /**

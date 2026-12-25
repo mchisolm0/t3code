@@ -1,8 +1,6 @@
-import {
-  createConfirmConnectionCommand,
-  enabledEnvironmentIds,
-} from "@t3tools/client-runtime/state/connections";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { createConfirmLiveShellCommand } from "@t3tools/client-runtime/state/shell";
 import { createSpokenThreadReplyCommand } from "@t3tools/client-runtime/state/thread-reply";
 import {
   EnvironmentId,
@@ -45,20 +43,27 @@ import { buildIntentCatalog, type IntentCatalogSource } from "./intentCatalog.ts
 const CATALOG_PUBLISH_DELAY_MS = 1_000;
 /** Siri waits in silence, so an environment that has not answered by then counts as unreachable. */
 const ANSWER_WITHIN_MS = 10_000;
-/** Ends before the native 25 s timeout, or a saved chat would be reported as failed and retried. */
-const DELIVER_WITHIN_MS = 8_000;
+/** How long a machine that is often offline can hold up the answer of one that is not. */
+const LAPTOP_ANSWER_WITHIN_MS = 3_000;
+/**
+ * Past `expiresAt`, which allows a chat to be saved until then. Ends before the native 25 s
+ * timeout, or a saved chat would be reported as failed and retried.
+ */
+const DELIVER_AFTER_EXPIRY_MS = 8_000;
 
-const confirmConnection = createConfirmConnectionCommand(connectionAtomRuntime);
+const confirmLiveShell = createConfirmLiveShellCommand(connectionAtomRuntime);
 const spokenThreadReply = createSpokenThreadReplyCommand(connectionAtomRuntime);
 
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
 const catalogSourceAtom = Atom.make((get): IntentCatalogSource => {
   const labels = new Map<EnvironmentId, string>();
+  const live = new Set<EnvironmentId>();
   const scheduledTasks: Array<IntentCatalogSource["scheduledTasks"][number]> = [];
   for (const [environmentId, presentation] of get(environmentPresentations.presentationsAtom)) {
     labels.set(environmentId, presentation.entry.target.label);
     if (presentation.connection.phase !== "connected") continue;
+    if (get(environmentShell.statusAtom(environmentId)) === "live") live.add(environmentId);
     const tasks = get(serverEnvironment.scheduledTasksLive({ environmentId, input: {} }));
     if (!AsyncResult.isSuccess(tasks)) continue;
     for (const task of tasks.value.tasks) {
@@ -67,6 +72,7 @@ const catalogSourceAtom = Atom.make((get): IntentCatalogSource => {
   }
   return {
     labels,
+    live,
     threads: get(environmentThreadShells.threadShellsAtom),
     projects: get(environmentProjects.projectsAtom),
     scheduledTasks,
@@ -139,18 +145,13 @@ function waitForValue<A>(atom: Atom.Atom<A | null>, timeoutMs = 15_000): Promise
 
 /** Whether the environment answers and its thread list has every update sent before that. */
 async function waitUntilLive(environmentId: EnvironmentId): Promise<boolean> {
-  const deadline = Date.now() + ANSWER_WITHIN_MS;
   const confirmed = await runAtomCommand(
     appAtomRegistry,
-    confirmConnection,
+    confirmLiveShell,
     { environmentId, timeoutMs: ANSWER_WITHIN_MS },
     { reportFailure: false },
   );
-  if (confirmed._tag === "Failure" || !confirmed.value) return false;
-  const live = Atom.map(environmentShell.statusAtom(environmentId), (status) =>
-    status === "live" ? true : null,
-  );
-  return (await waitForValue(live, Math.max(0, deadline - Date.now()))) === true;
+  return confirmed._tag === "Success" && confirmed.value;
 }
 
 /** A background launch has no catalog until storage is read. */
@@ -166,16 +167,28 @@ async function readCatalog() {
 async function describeAgents(): Promise<string | null> {
   const environmentIds = [...enabledEnvironmentIds(await readCatalog())];
   const live = new Set<EnvironmentId>();
-  await Promise.all(
+  const unansweredLabels = () =>
+    appAtomRegistry
+      .get(workspaceConnections.environmentsAtom)
+      .filter(
+        ({ environmentId, isExpectedOffline }) =>
+          environmentIds.includes(environmentId) && !live.has(environmentId) && !isExpectedOffline,
+      )
+      .map(({ environmentLabel }) => environmentLabel);
+  const everyAnswer = Promise.all(
     environmentIds.map(async (id) => {
       if (await waitUntilLive(id)) live.add(id);
     }),
   );
+  await Promise.race([
+    everyAnswer,
+    new Promise((resolve) => setTimeout(resolve, LAPTOP_ANSWER_WITHIN_MS)),
+  ]);
+  if (live.size === 0 || unansweredLabels().length > 0) await everyAnswer;
   if (live.size === 0) return null;
 
-  const source = appAtomRegistry.get(catalogSourceAtom);
   const { needYou, running, failed } = buildIntentCatalog(
-    { ...source, threads: source.threads.filter((thread) => live.has(thread.environmentId)) },
+    { ...appAtomRegistry.get(catalogSourceAtom), live },
     new Date(),
   ).agents;
   const sentences: string[] = [];
@@ -204,14 +217,7 @@ async function describeAgents(): Promise<string | null> {
   }
   if (sentences.length === 0) sentences.push(m(msg("No agents are running.")));
   // A laptop that is asleep is not worth mentioning.
-  const unreachable = appAtomRegistry
-    .get(workspaceConnections.environmentsAtom)
-    .filter(
-      ({ environmentId, isExpectedOffline }) =>
-        environmentIds.includes(environmentId) && !live.has(environmentId) && !isExpectedOffline,
-    )
-    .map(({ environmentLabel }) => environmentLabel)
-    .join(", ");
+  const unreachable = unansweredLabels().join(", ");
   if (unreachable !== "") {
     sentences.push(m(msg`${{ product: "T3 Code" }} couldn't reach ${{ unreachable }}.`));
   }
@@ -231,7 +237,7 @@ async function describeReply(ref: ThreadRef): Promise<Reply> {
   });
   if (outcome._tag === "Failure" || outcome.value === null) return unavailable;
   const reply = outcome.value;
-  const title = threadTitle(ref);
+  const { title } = reply;
   if (reply.kind === "none") {
     return {
       ok: true,
@@ -250,6 +256,11 @@ async function describeReply(ref: ThreadRef): Promise<Reply> {
           ? m(msg`${{ title }} needs your approval.`)
           : m(msg`${{ title }} needs your approval: ${{ text }}`);
       case "message":
+        if (text === "") {
+          return m(
+            msg`The latest message from ${{ title }} can't be read aloud. Open ${{ product: "T3 Code" }} to see it.`,
+          );
+        }
         return reply.working
           ? m(msg`${{ title }} is still working. Its latest message: ${{ text }}`)
           : m(msg`${{ title }} says: ${{ text }}`);
@@ -264,12 +275,15 @@ async function describeReply(ref: ThreadRef): Promise<Reply> {
 }
 
 /** iOS suspends a background launch once the intent returns, so the chat has to be out by then. */
-async function waitForDelivery(threadId: ThreadId): Promise<"sent" | "waiting" | string> {
+async function waitForDelivery(
+  threadId: ThreadId,
+  timeoutMs: number,
+): Promise<"sent" | "waiting" | string> {
   const settled = Atom.make((get) => {
     const chat = get(threadOutboxAtom).find((entry) => entry.threadId === threadId);
     return chat === undefined ? "sent" : (chat.failure ?? null);
   });
-  return (await waitForValue(settled, DELIVER_WITHIN_MS)) ?? "waiting";
+  return (await waitForValue(settled, timeoutMs)) ?? "waiting";
 }
 
 const threadTitle = (ref: ThreadRef) =>
@@ -367,7 +381,10 @@ async function perform(request: IntentRequest, expiresAt: number | undefined): P
       });
       if (started.failure !== null) return { ok: false, message: started.failure };
       if (currentAppState() === "background") {
-        const delivery = await waitForDelivery(threadId);
+        const delivery = await waitForDelivery(
+          threadId,
+          Math.max(0, (expiresAt ?? Date.now()) + DELIVER_AFTER_EXPIRY_MS - Date.now()),
+        );
         if (delivery === "waiting") {
           return {
             ok: true,
@@ -407,10 +424,10 @@ async function perform(request: IntentRequest, expiresAt: number | undefined): P
 
 /**
  * Answers App Intents (iOS) and Home Screen widget buttons (both platforms), and publishes the
- * iOS intent pickers' catalog. Installed at launch, not from a component: Siri starts the app in
- * the background, where no scene ever mounts the root.
+ * iOS intent pickers' catalog. Installed at launch for the life of the process, not from a
+ * component: Siri starts the app in the background, where no scene ever mounts the root.
  */
-export function installAppIntents(): () => void {
+export function installAppIntents(): void {
   const platform = t3Platform();
   platform.setIntentListener((envelopeJson) => {
     const envelope = decodeEnvelope(envelopeJson);
@@ -421,7 +438,7 @@ export function installAppIntents(): () => void {
       .then((reply) => platform.resolveIntent(id, JSON.stringify(reply)));
   });
 
-  if (Platform.OS !== "ios") return () => platform.setIntentListener(undefined);
+  if (Platform.OS !== "ios") return;
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastJson: string | undefined;
@@ -429,20 +446,10 @@ export function installAppIntents(): () => void {
     timer = undefined;
     // `updatedAt` dates the status, so a launch that reaches no environment keeps the last one.
     const catalogState = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
-    const environmentIds = [...enabledEnvironmentIds(catalogState)];
-    if (
-      !catalogState.isReady ||
-      (environmentIds.length > 0 &&
-        !environmentIds.some(
-          (id) => appAtomRegistry.get(environmentShell.statusAtom(id)) === "live",
-        ))
-    ) {
-      return;
-    }
-    const { updatedAt: _ignored, ...catalog } = buildIntentCatalog(
-      appAtomRegistry.get(catalogSourceAtom),
-      new Date(),
-    );
+    const source = appAtomRegistry.get(catalogSourceAtom);
+    const hasEnvironments = !enabledEnvironmentIds(catalogState).next().done;
+    if (!catalogState.isReady || (hasEnvironments && source.live.size === 0)) return;
+    const { updatedAt: _ignored, ...catalog } = buildIntentCatalog(source, new Date());
     // Only content changes count; the timestamp alone would republish on every tick.
     const json = JSON.stringify(catalog);
     if (json === lastJson) return;
@@ -452,14 +459,6 @@ export function installAppIntents(): () => void {
   const schedule = () => {
     timer ??= setTimeout(publish, CATALOG_PUBLISH_DELAY_MS);
   };
-  const stops = [
-    appAtomRegistry.subscribe(catalogSourceAtom, schedule),
-    appAtomRegistry.subscribe(threadShellSyncAtom, schedule, { immediate: true }),
-  ];
-
-  return () => {
-    for (const stop of stops) stop();
-    if (timer !== undefined) clearTimeout(timer);
-    platform.setIntentListener(undefined);
-  };
+  appAtomRegistry.subscribe(catalogSourceAtom, schedule);
+  appAtomRegistry.subscribe(threadShellSyncAtom, schedule, { immediate: true });
 }

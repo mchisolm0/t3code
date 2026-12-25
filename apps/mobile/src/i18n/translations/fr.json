@@ -7769,6 +7769,7 @@
   "0c2779df935273c0": [["title"], " demande : ", ["text"]],
   "70691f488c805970": [["title"], " a besoin de votre approbation."],
   "3197439da7ba2e07": [["title"], " a besoin de votre approbation : ", ["text"]],
+  "e421dbd27a5eb2a0": ["Le dernier message de ", ["title"], " ne peut pas être lu à voix haute. Ouvrez ", ["product"], " pour le voir."],
   "290c694ccd637dd0": [["title"], " travaille encore. Son dernier message : ", ["text"]],
   "ef47c618019e94e7": [["title"], " dit : ", ["text"]],
   "f9347a0c623c4139": ["La suite est dans ", ["product"], "."],

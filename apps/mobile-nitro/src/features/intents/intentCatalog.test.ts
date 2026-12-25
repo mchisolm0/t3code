@@ -10,6 +10,7 @@ describe("buildIntentCatalog", () => {
     const catalog = buildIntentCatalog(
       {
         labels: new Map([[environmentId, "Laptop"]]),
+        live: new Set([environmentId]),
         threads: [],
         projects: [
           { environmentId, id: "active", title: "Active", archivedAt: null },

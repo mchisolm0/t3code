@@ -7257,6 +7257,7 @@
   "0c2779df935273c0": [["title"], " is asking: ", ["text"]],
   "70691f488c805970": [["title"], " needs your approval."],
   "3197439da7ba2e07": [["title"], " needs your approval: ", ["text"]],
+  "e421dbd27a5eb2a0": ["The latest message from ", ["title"], " can't be read aloud. Open ", ["product"], " to see it."],
   "290c694ccd637dd0": [["title"], " is still working. Its latest message: ", ["text"]],
   "ef47c618019e94e7": [["title"], " says: ", ["text"]],
   "f9347a0c623c4139": ["The rest is in ", ["product"], "."],

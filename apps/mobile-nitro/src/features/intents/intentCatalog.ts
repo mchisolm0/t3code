@@ -40,6 +40,8 @@ const RUNNING = new Set(["working", "preparing"]);
 
 export interface IntentCatalogSource {
   readonly labels: ReadonlyMap<EnvironmentId, string>;
+  /** `agents` counts only these environments' threads; the others' statuses may be old. */
+  readonly live: ReadonlySet<EnvironmentId>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly projects: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
@@ -62,14 +64,15 @@ export function buildIntentCatalog(
   const projectTitles = new Map(
     source.projects.map((project) => [`${project.environmentId}/${project.id}`, project.title]),
   );
-  const live = filterSearchableThreads(source.threads).filter(
+  const threads = filterSearchableThreads(source.threads).filter(
     (thread) => label(thread.environmentId) !== undefined,
   );
 
   const needYou: string[] = [];
   let running = 0;
   let failed = 0;
-  for (const thread of live) {
+  for (const thread of threads) {
+    if (!source.live.has(thread.environmentId)) continue;
     const status = resolveThreadListRowStatus(thread);
     if (NEEDS_YOU.has(status)) needYou.push(thread.title);
     else if (RUNNING.has(status)) running += 1;
@@ -79,7 +82,7 @@ export function buildIntentCatalog(
   return {
     updatedAt: now.toISOString(),
     agents: { needYou, running, failed },
-    threads: live
+    threads: threads
       .toSorted((left, right) => (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""))
       .slice(0, MAX_THREADS)
       .map((thread) => {
