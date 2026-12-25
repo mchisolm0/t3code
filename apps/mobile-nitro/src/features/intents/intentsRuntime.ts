@@ -190,9 +190,12 @@ async function describeThread(thread: EnvironmentThreadShell): Promise<string> {
     new Promise<null>((resolve) => setTimeout(() => resolve(null), DESCRIBE_WITHIN_MS)),
   ]);
   const reply = outcome?._tag === "Success" ? outcome.value : null;
-  return reply === null || reply.kind === "none" || reply.fromEarlierRun || reply.text === ""
-    ? `${thread.title}.`
-    : `${thread.title}: ${reply.text}`;
+  const line =
+    reply === null || reply.kind === "none" || reply.fromEarlierRun || reply.text === ""
+      ? thread.title
+      : `${thread.title}: ${reply.text}`;
+  // Siri drops line breaks, so without this a cut-off message runs into the next thread's title.
+  return /[.!?…。！？]$/.test(line) ? line : `${line}.`;
 }
 
 /** Null when no environment answers; the intent then says what it last knew. */
@@ -276,7 +279,7 @@ async function describeAgents(): Promise<string | null> {
   if (unreachable !== "") {
     sentences.push(m(msg`${{ product: "T3 Code" }} couldn't reach ${{ unreachable }}.`));
   }
-  return sentences.join("\n");
+  return sentences.join(" ");
 }
 
 async function describeReply(ref: ThreadRef): Promise<Reply> {
