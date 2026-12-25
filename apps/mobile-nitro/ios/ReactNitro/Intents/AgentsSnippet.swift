@@ -16,10 +16,9 @@ struct AgentsSnippet: View {
           Label {
             Text(verbatim: group.heading)
           } icon: {
-            Image(systemName: group.status.symbol)
+            Image(systemName: group.status.symbol).foregroundStyle(group.status.color)
           }
           .font(.footnote.weight(.semibold))
-          .foregroundStyle(group.status.color)
           .accessibilityAddTraits(.isHeader)
           ForEach(Array(group.rows.prefix(Self.maxRows).enumerated()), id: \.offset) { _, row in
             VStack(alignment: .leading, spacing: 2) {
