@@ -25,6 +25,7 @@ struct AgentsSnippet: View {
       }
       if rows.count > Self.maxRows {
         Text(verbatim: "+\(rows.count - Self.maxRows)").font(.footnote).foregroundStyle(.secondary)
+          .accessibilityLabel("\(rows.count - Self.maxRows) more")
       }
       if let note {
         Text(verbatim: note).font(rows.isEmpty ? .subheadline : .footnote)
