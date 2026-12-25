@@ -569,7 +569,7 @@
   "a8fc51f0b2663813": "Zurückgestellter Thread",
   "01d4c303ea0528cd": "Losgelöster Thread",
   "c9d86f68f5e2e61f": "Rückgängig",
-  "026a82cf94a354b1": [["count", "plural", { "one": [["count"], " Thread braucht dich"], "other": [["count"], " Threads brauchen dich"] }], ": ", ["titles"], "."],
+  "743024f0460ac170": [["count", "plural", { "one": [["count"], " Thread braucht dich"], "other": [["count"], " Threads brauchen dich"] }], "."],
   "9bb047d6ade5eaf3": [["count", "plural", { "one": [["count"], " Agent arbeitet"], "other": [["count"], " Agenten arbeiten"] }], "."],
   "1a28b44331f06424": [["count", "plural", { "one": [["count"], " Thread ist fehlgeschlagen"], "other": [["count"], " Threads sind fehlgeschlagen"] }], "."],
   "75881a319a659338": "Es laufen keine Agenten.",

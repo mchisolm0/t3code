@@ -23,6 +23,8 @@ export type SpokenThreadReply = { readonly title: string; readonly working: bool
       /** Empty when nothing in it can be read out, such as a message that is only code. */
       readonly text: string;
       readonly shortened: boolean;
+      /** The active run has said nothing yet, so this is not about what the agent does now. */
+      readonly fromEarlierRun: boolean;
     }
 );
 
@@ -32,12 +34,18 @@ function spokenThreadReply(
     OrchestrationV2ThreadProjection,
     "messages" | "runs" | "runtimeRequests" | "thread" | "turnItems"
   >,
+  maxLength: number,
 ): SpokenThreadReply {
   const { title } = projection.thread;
   const working = resolveActiveThreadRun(projection) !== null;
-  const speak = (kind: "question" | "approval" | "message", markdown: string) => {
-    const spans = splitReadAloudSpans(readAloudText(markdown, true), MAX_SPOKEN_REPLY);
-    return { kind, title, text: spans[0]?.text ?? "", shortened: spans.length > 1, working };
+  const speak = (
+    kind: "question" | "approval" | "message",
+    markdown: string,
+    fromEarlierRun = false,
+  ) => {
+    const spans = splitReadAloudSpans(readAloudText(markdown, true), maxLength);
+    const text = spans[0]?.text ?? "";
+    return { kind, title, text, shortened: spans.length > 1, working, fromEarlierRun };
   };
   const { approvals, userInputs } = derivePendingThreadRequests(projection);
   const [approval] = approvals;
@@ -50,7 +58,11 @@ function spokenThreadReply(
   const last = projection.messages.findLast(
     ({ role, text }) => role === "assistant" && text.trim() !== "",
   );
-  return last === undefined ? { kind: "none", title, working } : speak("message", last.text);
+  if (last === undefined) return { kind: "none", title, working };
+  // Not the newest active run: that can be a queued one, behind the run that is talking.
+  const messageRuns = projection.runs.filter(({ id }) => id === last.runId);
+  const fromEarlierRun = working && resolveActiveThreadRun({ runs: messageRuns }) === null;
+  return speak("message", last.text, fromEarlierRun);
 }
 
 /**
@@ -65,13 +77,18 @@ export function createSpokenThreadReplyCommand<R, E>(
 ) {
   return createEnvironmentCommand(runtime, {
     label: "environment-data:thread:spoken-reply",
-    execute: Effect.fn("ThreadReply.load")(function* (input: { readonly threadId: ThreadId }) {
+    execute: Effect.fn("ThreadReply.load")(function* (input: {
+      readonly threadId: ThreadId;
+      readonly maxLength?: number;
+    }) {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
       const loader = yield* ThreadSnapshotLoader.ThreadSnapshotLoader;
       const prepared = yield* SubscriptionRef.get(supervisor.prepared);
       if (Option.isNone(prepared)) return null;
       const result = yield* loader.load(prepared.value, input.threadId);
-      return result._tag === "present" ? spokenThreadReply(result.snapshot.projection) : null;
+      return result._tag === "present"
+        ? spokenThreadReply(result.snapshot.projection, input.maxLength ?? MAX_SPOKEN_REPLY)
+        : null;
     }),
   });
 }

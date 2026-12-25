@@ -1,6 +1,7 @@
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { createConfirmLiveShellCommand } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { createSpokenThreadReplyCommand } from "@t3tools/client-runtime/state/thread-reply";
 import {
   EnvironmentId,
@@ -39,13 +40,21 @@ import {
   environmentThreadShells,
   sendMessage,
 } from "../../state/threads.ts";
-import { buildIntentCatalog, type IntentCatalogSource } from "./intentCatalog.ts";
+import {
+  buildIntentCatalog,
+  groupAgentThreads,
+  type IntentCatalogSource,
+} from "./intentCatalog.ts";
 
 const CATALOG_PUBLISH_DELAY_MS = 1_000;
 /** Siri waits in silence, so an environment that has not answered by then counts as unreachable. */
 const ANSWER_WITHIN_MS = 10_000;
 /** How long a machine that is often offline can hold up the answer of one that is not. */
 const LAPTOP_ANSWER_WITHIN_MS = 3_000;
+/** Check Agents says what this many threads are doing, and only names the rest. */
+const MAX_DESCRIBED_THREADS = 3;
+const MAX_DESCRIPTION = 200;
+const DESCRIBE_WITHIN_MS = 4_000;
 /**
  * Past `expiresAt`, which allows a chat to be saved until then. Ends before the native 25 s
  * timeout, or a saved chat would be reported as failed and retried.
@@ -166,6 +175,26 @@ async function readCatalog() {
   return appAtomRegistry.get(environmentCatalog.catalogValueAtom);
 }
 
+/** The thread's title, with its question or what it last said when that loads in time. */
+async function describeThread(thread: EnvironmentThreadShell): Promise<string> {
+  const outcome = await Promise.race([
+    runAtomCommand(
+      appAtomRegistry,
+      spokenThreadReply,
+      {
+        environmentId: thread.environmentId,
+        input: { threadId: thread.id, maxLength: MAX_DESCRIPTION },
+      },
+      { reportFailure: false },
+    ),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), DESCRIBE_WITHIN_MS)),
+  ]);
+  const reply = outcome?._tag === "Success" ? outcome.value : null;
+  return reply === null || reply.kind === "none" || reply.fromEarlierRun || reply.text === ""
+    ? `${thread.title}.`
+    : `${thread.title}: ${reply.text}`;
+}
+
 /** Null when no environment answers; the intent then says what it last knew. */
 async function describeAgents(): Promise<string | null> {
   const environmentIds = [...enabledEnvironmentIds(await readCatalog())];
@@ -201,32 +230,42 @@ async function describeAgents(): Promise<string | null> {
   });
   if (live.size === 0) return null;
 
-  const { needYou, running, failed } = buildIntentCatalog(
-    { ...appAtomRegistry.get(catalogSourceAtom), live },
-    new Date(),
-  ).agents;
+  const { needYou, running, failed } = groupAgentThreads({
+    threads: appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+    live,
+  });
+  const active = [...needYou, ...running];
+  const described = await Promise.all(active.slice(0, MAX_DESCRIBED_THREADS).map(describeThread));
+  const lines = [
+    ...described,
+    ...active.slice(MAX_DESCRIBED_THREADS).map(({ title }) => `${title}.`),
+  ];
   const sentences: string[] = [];
   if (needYou.length > 0) {
     const count = needYou.length;
-    const titles = needYou.join(", ");
     sentences.push(
       m(
-        msg`${plural({ count }, { one: part`${{ count }} thread needs you`, other: part`${{ count }} threads need you` })}: ${{ titles }}.`,
+        msg`${plural({ count }, { one: part`${{ count }} thread needs you`, other: part`${{ count }} threads need you` })}.`,
       ),
+      ...lines.slice(0, count),
     );
   }
-  if (running > 0) {
+  if (running.length > 0) {
+    const count = running.length;
     sentences.push(
       m(
-        msg`${plural({ count: running }, { one: part`${{ count: running }} agent is running`, other: part`${{ count: running }} agents are running` })}.`,
+        msg`${plural({ count }, { one: part`${{ count }} agent is running`, other: part`${{ count }} agents are running` })}.`,
       ),
+      ...lines.slice(needYou.length),
     );
   }
-  if (failed > 0) {
+  if (failed.length > 0) {
+    const count = failed.length;
     sentences.push(
       m(
-        msg`${plural({ count: failed }, { one: part`${{ count: failed }} thread failed`, other: part`${{ count: failed }} threads failed` })}.`,
+        msg`${plural({ count }, { one: part`${{ count }} thread failed`, other: part`${{ count }} threads failed` })}.`,
       ),
+      ...failed.map(({ title }) => `${title}.`),
     );
   }
   if (sentences.length === 0) sentences.push(m(msg("No agents are running.")));
@@ -237,7 +276,7 @@ async function describeAgents(): Promise<string | null> {
   if (unreachable !== "") {
     sentences.push(m(msg`${{ product: "T3 Code" }} couldn't reach ${{ unreachable }}.`));
   }
-  return sentences.join(" ");
+  return sentences.join("\n");
 }
 
 async function describeReply(ref: ThreadRef): Promise<Reply> {

@@ -569,7 +569,7 @@
   "a8fc51f0b2663813": "Snoozed thread",
   "01d4c303ea0528cd": "Unpinned thread",
   "c9d86f68f5e2e61f": "Undo",
-  "026a82cf94a354b1": [["count", "plural", { "one": [["count"], " thread needs you"], "other": [["count"], " threads need you"] }], ": ", ["titles"], "."],
+  "743024f0460ac170": [["count", "plural", { "one": [["count"], " thread needs you"], "other": [["count"], " threads need you"] }], "."],
   "9bb047d6ade5eaf3": [["count", "plural", { "one": [["count"], " agent is running"], "other": [["count"], " agents are running"] }], "."],
   "1a28b44331f06424": [["count", "plural", { "one": [["count"], " thread failed"], "other": [["count"], " threads failed"] }], "."],
   "75881a319a659338": "No agents are running.",
