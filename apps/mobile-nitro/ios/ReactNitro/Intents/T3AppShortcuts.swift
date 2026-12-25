@@ -23,8 +23,14 @@ struct T3AppShortcuts: AppShortcutsProvider {
     AppShortcut(
       intent: CheckAgentsIntent(),
       phrases: [
-        "Check my agents in \(.applicationName)",
+        // Siri hands wordings not listed here to built-in apps such as Wallet or to a web search.
         "What are my agents doing in \(.applicationName)",
+        "How are my agents doing in \(.applicationName)",
+        "What are my agents working on in \(.applicationName)",
+        "Check my agents in \(.applicationName)",
+        "Check on my agents in \(.applicationName)",
+        "Check agents in \(.applicationName)",
+        "Agent status in \(.applicationName)",
       ],
       shortTitle: "Check Agents",
       systemImageName: "circle.dashed"
