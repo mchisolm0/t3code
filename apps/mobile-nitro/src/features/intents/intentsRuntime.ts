@@ -24,6 +24,7 @@ import {
   environmentPresentations,
   environmentShell,
 } from "../../state/environments.ts";
+import { startCloudAccount } from "../../state/cloud.ts";
 import { startNewChat } from "../../state/newChat.ts";
 import { readThreadCanSteer } from "../../state/threadRun.ts";
 import { waitForProject } from "../../state/projects.ts";
@@ -156,6 +157,8 @@ async function waitUntilLive(environmentId: EnvironmentId): Promise<boolean> {
 
 /** A background launch has no catalog until storage is read. */
 async function readCatalog() {
+  // Shares a load that runs or succeeded. A failed one is otherwise retried only in the foreground.
+  void startCloudAccount().catch(() => undefined);
   await waitForValue(
     Atom.map(environmentCatalog.catalogValueAtom, ({ isReady }) => (isReady ? true : null)),
     ANSWER_WITHIN_MS,
@@ -167,14 +170,12 @@ async function readCatalog() {
 async function describeAgents(): Promise<string | null> {
   const environmentIds = [...enabledEnvironmentIds(await readCatalog())];
   const live = new Set<EnvironmentId>();
-  const unansweredLabels = () =>
+  const unanswered = () =>
     appAtomRegistry
       .get(workspaceConnections.environmentsAtom)
       .filter(
-        ({ environmentId, isExpectedOffline }) =>
-          environmentIds.includes(environmentId) && !live.has(environmentId) && !isExpectedOffline,
-      )
-      .map(({ environmentLabel }) => environmentLabel);
+        ({ environmentId }) => environmentIds.includes(environmentId) && !live.has(environmentId),
+      );
   const everyAnswer = Promise.all(
     environmentIds.map(async (id) => {
       if (await waitUntilLive(id)) live.add(id);
@@ -188,7 +189,13 @@ async function describeAgents(): Promise<string | null> {
       resolve();
     };
     const recheck = setInterval(() => {
-      if (Date.now() >= laptopsDueAt && live.size > 0 && unansweredLabels().length === 0) finish();
+      if (
+        Date.now() >= laptopsDueAt &&
+        live.size > 0 &&
+        unanswered().every(({ isExpectedOffline }) => isExpectedOffline)
+      ) {
+        finish();
+      }
     }, 250);
     void everyAnswer.then(finish);
   });
@@ -223,8 +230,10 @@ async function describeAgents(): Promise<string | null> {
     );
   }
   if (sentences.length === 0) sentences.push(m(msg("No agents are running.")));
-  // A laptop that is asleep is not worth mentioning.
-  const unreachable = unansweredLabels().join(", ");
+  // Names laptops too: one that is awake but slow to connect can have an agent that waits.
+  const unreachable = unanswered()
+    .map(({ environmentLabel }) => environmentLabel)
+    .join(", ");
   if (unreachable !== "") {
     sentences.push(m(msg`${{ product: "T3 Code" }} couldn't reach ${{ unreachable }}.`));
   }

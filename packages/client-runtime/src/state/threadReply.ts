@@ -41,7 +41,8 @@ function spokenThreadReply(
   };
   const { approvals, userInputs } = derivePendingThreadRequests(projection);
   const [approval] = approvals;
-  if (approval !== undefined) return speak("approval", approval.reason ?? approval.detail ?? "");
+  // Not `detail`: it can be the raw command, which may hold a secret.
+  if (approval !== undefined) return speak("approval", approval.reason ?? "");
   const [userInput] = userInputs;
   if (userInput !== undefined) {
     return speak("question", userInput.questions.map(({ question }) => question).join("\n\n"));

@@ -6,11 +6,11 @@ Ask Siri about your agents, or start new work, without opening T3 Code. Open the
 
 ## What you can say
 
-- **"Check my agents in T3 Code"**: which threads need you, how many agents are running, and what failed. If no environment answers, Siri says so and gives the last known status with its time.
+- **"Check my agents in T3 Code"**: which threads need you, how many agents are running, what failed, and which environments didn't answer. If no environment answers, Siri says so and gives the last known status with its time.
 - **"What did my agent say in T3 Code"**: the last message from the thread you pick. If the agent is waiting on a question or an approval, you hear that instead. Long replies are shortened.
 - **"Start a chat in T3 Code"**: Siri asks for the project and your message, then starts the thread with the project's default model and settings. If the environment does not answer, Siri says so and nothing is sent.
 - **"Message my agent in T3 Code"** and **"Run _task name_ in T3 Code"** open the app to do it.
 
 You can also name a thread or project in the request, such as "What did _Fix login bug_ say in T3 Code". Say the app's name as it appears under its icon.
 
-Your phone must be unlocked. The same actions are in the Shortcuts app, where you can add them to the Action button or an automation, and recent threads show up in Spotlight.
+Your phone, or the Apple Watch you ask from, must be unlocked. The same actions are in the Shortcuts app, where you can add them to the Action button or an automation, and recent threads show up in Spotlight.
