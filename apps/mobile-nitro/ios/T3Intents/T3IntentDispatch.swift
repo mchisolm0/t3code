@@ -10,9 +10,23 @@ nonisolated enum T3IntentDispatch {
   struct Reply: Decodable {
     var ok: Bool
     var message: String?
+    var summary: String?
+    var agents: [AgentRow]?
+  }
+
+  struct AgentRow: Decodable {
+    enum Status: String, Decodable { case needsYou, running, failed }
+
+    var status: Status
+    var title: String
+    var detail: String?
   }
 
   static func perform(_ request: [String: String]) async throws -> String? {
+    try await reply(to: request).message
+  }
+
+  static func reply(to request: [String: String]) async throws -> Reply {
     guard let handler else { throw T3IntentError.appUnavailable }
     let data = try JSONSerialization.data(withJSONObject: request)
     let replyJSON = try await handler(String(decoding: data, as: UTF8.self))
@@ -20,7 +34,7 @@ nonisolated enum T3IntentDispatch {
       throw T3IntentError.failed(nil)
     }
     guard reply.ok else { throw T3IntentError.failed(reply.message) }
-    return reply.message
+    return reply
   }
 }
 

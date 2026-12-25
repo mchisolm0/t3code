@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import SwiftUI
 
 // Only the app's JS runtime holds the connection. Without `openAppWhenRun` the system launches the
 // app in the background to run an intent, where no scene connects.
@@ -123,14 +124,22 @@ struct CheckAgentsIntent: AppIntent {
   // The summary names threads, so it is not read out on a locked device.
   static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
-  func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-    if let live = try? await T3IntentDispatch.perform(["action": "checkAgents"]) {
-      return .result(value: live, dialog: "\(live)")
+  func perform() async throws
+    -> some IntentResult & ProvidesDialog & ReturnsValue<String> & ShowsSnippetView
+  {
+    if let live = try? await T3IntentDispatch.reply(to: ["action": "checkAgents"]),
+      let message = live.message
+    {
+      return .result(
+        value: message,
+        dialog: IntentDialog(full: "\(message)", supporting: "\(live.summary ?? message)"),
+        view: AgentsSnippet(rows: live.agents ?? [])
+      )
     }
     let catalog = T3IntentCatalog.load()
     let last = Self.summary(catalog.agents, updatedAt: catalog.updatedAt)
     let summary = "T3 Code couldn't reach your environments. Last known status: \(last)"
-    return .result(value: summary, dialog: "\(summary)")
+    return .result(value: summary, dialog: "\(summary)", view: AgentsSnippet(rows: []))
   }
 
   static func summary(_ agents: T3IntentCatalog.Agents, updatedAt: String?) -> String {
