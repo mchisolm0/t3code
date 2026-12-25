@@ -1,7 +1,8 @@
 import AppIntents
 import Foundation
 
-// Intents that act on an environment open the app: only its JS runtime holds the connection.
+// Only the app's JS runtime holds the connection. Without `openAppWhenRun` the system launches the
+// app in the background to run an intent, where no scene connects.
 
 struct OpenThreadIntent: OpenIntent {
   static let title: LocalizedStringResource = "Open Thread"
@@ -33,14 +34,8 @@ struct SendMessageIntent: AppIntent {
     Summary("Send \(\.$message) to \(\.$thread)")
   }
 
-  init() {}
-
-  init(thread: ThreadEntity, message: String) {
-    self.thread = thread
-    self.message = message
-  }
-
   func perform() async throws -> some IntentResult & ProvidesDialog {
+    if message.allSatisfy(\.isWhitespace) { throw $message.needsValueError() }
     let reply = try await T3IntentDispatch.perform([
       "action": "sendMessage",
       "environmentId": thread.environmentId,
@@ -54,7 +49,6 @@ struct SendMessageIntent: AppIntent {
 struct NewChatIntent: AppIntent {
   static let title: LocalizedStringResource = "Start Chat"
   static let description = IntentDescription("Start a new agent chat in a T3 Code project.")
-  static let openAppWhenRun = true
   static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
   @Parameter(title: "Project") var project: ProjectEntity
@@ -66,6 +60,7 @@ struct NewChatIntent: AppIntent {
   }
 
   func perform() async throws -> some IntentResult & ProvidesDialog {
+    if message.allSatisfy(\.isWhitespace) { throw $message.needsValueError() }
     let reply = try await T3IntentDispatch.perform([
       "action": "newChat",
       "environmentId": project.environmentId,
@@ -88,12 +83,6 @@ struct RunScheduledTaskIntent: AppIntent {
     Summary("Run \(\.$task)")
   }
 
-  init() {}
-
-  init(task: ScheduledTaskEntity) {
-    self.task = task
-  }
-
   func perform() async throws -> some IntentResult & ProvidesDialog {
     let reply = try await T3IntentDispatch.perform([
       "action": "runScheduledTask",
@@ -104,7 +93,30 @@ struct RunScheduledTaskIntent: AppIntent {
   }
 }
 
-/// Answers from the catalog the app last published, so it works without opening the app.
+/// Reads out what an agent last said, or what it is waiting for.
+struct ReadReplyIntent: AppIntent {
+  static let title: LocalizedStringResource = "Read Agent's Reply"
+  static let description = IntentDescription(
+    "Hear the last message from an agent's thread in T3 Code, or the question it is asking.")
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+  @Parameter(title: "Thread") var thread: ThreadEntity
+
+  static var parameterSummary: some ParameterSummary {
+    Summary("Read the reply in \(\.$thread)")
+  }
+
+  func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
+    let reply = try await T3IntentDispatch.perform([
+      "action": "readReply",
+      "environmentId": thread.environmentId,
+      "threadId": thread.threadId,
+    ])
+    return .result(value: reply ?? "", dialog: "\(reply ?? "")")
+  }
+}
+
+/// Asks the environments, and falls back to the catalog the app last published.
 struct CheckAgentsIntent: AppIntent {
   static let title: LocalizedStringResource = "Check Agents"
   static let description = IntentDescription("Hear what your T3 Code agents are doing.")
@@ -112,8 +124,12 @@ struct CheckAgentsIntent: AppIntent {
   static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
   func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
+    if let live = try? await T3IntentDispatch.perform(["action": "checkAgents"]) {
+      return .result(value: live, dialog: "\(live)")
+    }
     let catalog = T3IntentCatalog.load()
-    let summary = Self.summary(catalog.agents, updatedAt: catalog.updatedAt)
+    let last = Self.summary(catalog.agents, updatedAt: catalog.updatedAt)
+    let summary = "T3 Code couldn't reach your environments. Last known status: \(last)"
     return .result(value: summary, dialog: "\(summary)")
   }
 
@@ -127,7 +143,7 @@ struct CheckAgentsIntent: AppIntent {
     var text = parts.isEmpty ? "No agents are running." : parts.joined(separator: ". ") + "."
     // The app republishes only on change, so this is when the status last changed while it ran.
     if let updatedAt, let date = ISO8601DateFormatter.t3.date(from: updatedAt),
-      Date().timeIntervalSince(date) > 600
+      Date().timeIntervalSince(date) > 60
     {
       let day: Date.FormatStyle.DateStyle = Calendar.current.isDateInToday(date) ? .omitted : .abbreviated
       text += " As of \(date.formatted(date: day, time: .shortened))."

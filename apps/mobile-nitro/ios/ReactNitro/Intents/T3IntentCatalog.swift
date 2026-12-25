@@ -1,6 +1,6 @@
 import Foundation
 
-/// What JS publishes for intent pickers (`setIntentCatalog`). Read by the app and its extensions.
+/// What JS publishes for intent pickers (`setIntentCatalog`).
 nonisolated struct T3IntentCatalog: Codable, Sendable {
   struct Thread: Codable, Sendable {
     var environmentId: String

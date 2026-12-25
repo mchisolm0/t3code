@@ -1,7 +1,5 @@
 import AppIntents
 
-// Shared with the widget extension: the system resolves these intents there too, and looks for
-// the phrases next to them.
 struct T3AppShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
@@ -30,6 +28,16 @@ struct T3AppShortcuts: AppShortcutsProvider {
       ],
       shortTitle: "Check Agents",
       systemImageName: "circle.dashed"
+    )
+    AppShortcut(
+      intent: ReadReplyIntent(),
+      phrases: [
+        "What did my agent say in \(.applicationName)",
+        "What did \(\.$thread) say in \(.applicationName)",
+        "Read \(\.$thread) in \(.applicationName)",
+      ],
+      shortTitle: "Read Reply",
+      systemImageName: "text.bubble"
     )
     AppShortcut(
       intent: RunScheduledTaskIntent(),

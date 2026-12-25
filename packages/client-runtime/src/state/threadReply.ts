@@ -1,0 +1,75 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { readAloudText, splitReadAloudSpans } from "@t3tools/shared/read-aloud";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import type * as Atom from "effect/reactivity/Atom";
+
+import type * as EnvironmentRegistry from "../connection/registry.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { createEnvironmentCommand } from "./runtime.ts";
+import { derivePendingThreadRequests } from "./threadRequests.ts";
+import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
+import { resolveActiveThreadRun } from "./threadWorkflows.ts";
+
+/** About 40 seconds of speech. */
+const MAX_SPOKEN_REPLY = 600;
+
+export type SpokenThreadReply =
+  | { readonly kind: "none"; readonly working: boolean }
+  | {
+      readonly kind: "question" | "approval" | "message";
+      readonly text: string;
+      /** The text was cut at a sentence end. */
+      readonly shortened: boolean;
+      readonly working: boolean;
+    };
+
+/** What an assistant such as Siri says for a thread: what it waits on, else its last message. */
+function spokenThreadReply(
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "messages" | "runs" | "runtimeRequests" | "turnItems"
+  >,
+): SpokenThreadReply {
+  const working = resolveActiveThreadRun(projection) !== null;
+  const speak = (kind: "question" | "approval" | "message", markdown: string) => {
+    const spans = splitReadAloudSpans(readAloudText(markdown, true), MAX_SPOKEN_REPLY);
+    return { kind, text: spans[0]?.text ?? "", shortened: spans.length > 1, working };
+  };
+  const { approvals, userInputs } = derivePendingThreadRequests(projection);
+  const [approval] = approvals;
+  if (approval !== undefined) return speak("approval", approval.reason ?? approval.detail ?? "");
+  const [userInput] = userInputs;
+  if (userInput !== undefined) {
+    return speak("question", userInput.questions.map(({ question }) => question).join("\n\n"));
+  }
+  const last = projection.messages.findLast(
+    ({ role, text }) => role === "assistant" && text.trim() !== "",
+  );
+  return last === undefined ? { kind: "none", working } : speak("message", last.text);
+}
+
+/**
+ * Loads a thread's latest page to read out. It goes over HTTP because a subscription would count
+ * as a viewer and keep the thread's provider session loaded. Null when it could not be loaded.
+ */
+export function createSpokenThreadReplyCommand<R, E>(
+  runtime: Atom.AtomRuntime<
+    EnvironmentRegistry.EnvironmentRegistry | ThreadSnapshotLoader.ThreadSnapshotLoader | R,
+    E
+  >,
+) {
+  return createEnvironmentCommand(runtime, {
+    label: "environment-data:thread:spoken-reply",
+    execute: Effect.fn("ThreadReply.load")(function* (input: { readonly threadId: ThreadId }) {
+      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      const loader = yield* ThreadSnapshotLoader.ThreadSnapshotLoader;
+      const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+      if (Option.isNone(prepared)) return null;
+      const result = yield* loader.load(prepared.value, input.threadId);
+      return result._tag === "present" ? spokenThreadReply(result.snapshot.projection) : null;
+    }),
+  });
+}

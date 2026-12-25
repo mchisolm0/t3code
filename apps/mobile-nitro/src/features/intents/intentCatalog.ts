@@ -4,7 +4,7 @@ import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-se
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
-/** Matches ios/T3Intents/T3IntentCatalog.swift. */
+/** Matches ios/ReactNitro/Intents/T3IntentCatalog.swift. */
 export interface IntentCatalog {
   readonly updatedAt: string;
   readonly agents: {

@@ -1,5 +1,6 @@
 import type { EnvironmentId as EnvironmentIdType } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -65,6 +66,43 @@ export function createCheckHttpOriginCommand<R, E>(
           ),
         ),
         Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }),
+      ),
+  });
+}
+
+/**
+ * Resolves true once an environment's socket answers, which means it has delivered every earlier
+ * update. A suspended iOS app can lose its socket without a close event, so a connection that
+ * still reads as connected is not proof.
+ */
+export function createConfirmConnectionCommand<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, E>,
+) {
+  const confirm = Effect.gen(function* () {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    // A retry would restart an attempt that is still being set up.
+    if ((yield* SubscriptionRef.get(supervisor.state)).phase !== "connecting") {
+      yield* supervisor.retryNow;
+    }
+    return yield* SubscriptionRef.changes(supervisor.session).pipe(
+      Stream.switchMap((session) =>
+        Option.isNone(session)
+          ? Stream.empty
+          : Stream.fromEffect(Effect.option(session.value.probe)),
+      ),
+      Stream.filter(Option.isSome),
+      Stream.runHead,
+      Effect.map(Option.isSome),
+    );
+  });
+  return createRuntimeCommand(runtime, {
+    label: "environment-catalog:confirm-connection",
+    execute: (input: { readonly environmentId: EnvironmentIdType; readonly timeoutMs: number }) =>
+      EnvironmentRegistry.EnvironmentRegistry.pipe(
+        Effect.flatMap((registry) => registry.run(input.environmentId, confirm)),
+        Effect.timeoutOption(input.timeoutMs),
+        Effect.map(Option.getOrElse(() => false)),
+        Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.succeed(false) }),
       ),
   });
 }
