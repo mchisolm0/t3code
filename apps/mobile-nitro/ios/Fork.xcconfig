@@ -1,0 +1,11 @@
+// This fork's app identity, so it signs with its own Apple team and installs beside T3 Code's app.
+// Command-line settings win over the project's, which keep upstream's values. After
+// `vp run prepare:native`, from apps/mobile-nitro:
+//
+//   xcodebuild -project ios/ReactNitro.xcodeproj -scheme ReactNitro -configuration Release \
+//     -destination generic/platform=iOS -xcconfig ios/Fork.xcconfig \
+//     -derivedDataPath .nitro/build-fork -allowProvisioningUpdates build
+DEVELOPMENT_TEAM = 69V3522FCX
+APP_BUNDLE_ID = com.sowinghope.t3nitro
+APP_GROUP = group.com.sowinghope.t3nitro
+APP_DISPLAY_NAME = Nitro
