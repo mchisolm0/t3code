@@ -3,6 +3,7 @@ import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtim
 import { createConfirmLiveShellCommand } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { createSpokenThreadReplyCommand } from "@t3tools/client-runtime/state/thread-reply";
+import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import {
   EnvironmentId,
   ProjectId,
@@ -175,7 +176,10 @@ async function readCatalog() {
   return appAtomRegistry.get(environmentCatalog.catalogValueAtom);
 }
 
-/** The thread's title, with its question or what it last said when that loads in time. */
+/** Siri drops line breaks, so a line without an end runs into the next thread's title. */
+const spokenLine = (line: string) => (/[.!?:;…。！？：]$/.test(line) ? line : `${line}.`);
+
+/** The thread's title, with its question or what it is doing when that loads in time. */
 async function describeThread(thread: EnvironmentThreadShell): Promise<string> {
   const outcome = await Promise.race([
     runAtomCommand(
@@ -190,12 +194,13 @@ async function describeThread(thread: EnvironmentThreadShell): Promise<string> {
     new Promise<null>((resolve) => setTimeout(() => resolve(null), DESCRIBE_WITHIN_MS)),
   ]);
   const reply = outcome?._tag === "Success" ? outcome.value : null;
-  const line =
-    reply === null || reply.kind === "none" || reply.fromEarlierRun || reply.text === ""
-      ? thread.title
-      : `${thread.title}: ${reply.text}`;
-  // Siri drops line breaks, so without this a cut-off message runs into the next thread's title.
-  return /[.!?…。！？]$/.test(line) ? line : `${line}.`;
+  if (reply === null || reply.kind === "none" || reply.text === "") return spokenLine(thread.title);
+  // A guest's message or a subagent's question is not in this thread's reply, and a queued run has
+  // said nothing, so an older message would pass for either.
+  const request = resolveThreadRequest(thread);
+  const relevant =
+    reply.kind !== "message" || request === "action" || (request === null && reply.current);
+  return spokenLine(relevant ? `${thread.title}: ${reply.text}` : thread.title);
 }
 
 /** Null when no environment answers; the intent then says what it last knew. */
@@ -241,7 +246,7 @@ async function describeAgents(): Promise<string | null> {
   const described = await Promise.all(active.slice(0, MAX_DESCRIBED_THREADS).map(describeThread));
   const lines = [
     ...described,
-    ...active.slice(MAX_DESCRIBED_THREADS).map(({ title }) => `${title}.`),
+    ...active.slice(MAX_DESCRIBED_THREADS).map(({ title }) => spokenLine(title)),
   ];
   const sentences: string[] = [];
   if (needYou.length > 0) {
@@ -268,7 +273,7 @@ async function describeAgents(): Promise<string | null> {
       m(
         msg`${plural({ count }, { one: part`${{ count }} thread failed`, other: part`${{ count }} threads failed` })}.`,
       ),
-      ...failed.map(({ title }) => `${title}.`),
+      ...failed.map(({ title }) => spokenLine(title)),
     );
   }
   if (sentences.length === 0) sentences.push(m(msg("No agents are running.")));

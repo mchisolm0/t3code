@@ -23,8 +23,8 @@ export type SpokenThreadReply = { readonly title: string; readonly working: bool
       /** Empty when nothing in it can be read out, such as a message that is only code. */
       readonly text: string;
       readonly shortened: boolean;
-      /** The active run has said nothing yet, so this is not about what the agent does now. */
-      readonly fromEarlierRun: boolean;
+      /** Said in the run that is active now, so it is about what the agent is doing. */
+      readonly current: boolean;
     }
 );
 
@@ -37,15 +37,12 @@ function spokenThreadReply(
   maxLength: number,
 ): SpokenThreadReply {
   const { title } = projection.thread;
-  const working = resolveActiveThreadRun(projection) !== null;
-  const speak = (
-    kind: "question" | "approval" | "message",
-    markdown: string,
-    fromEarlierRun = false,
-  ) => {
+  const activeRun = resolveActiveThreadRun(projection);
+  const working = activeRun !== null;
+  const speak = (kind: "question" | "approval" | "message", markdown: string, current = true) => {
     const spans = splitReadAloudSpans(readAloudText(markdown, true), maxLength);
     const text = spans[0]?.text ?? "";
-    return { kind, title, text, shortened: spans.length > 1, working, fromEarlierRun };
+    return { kind, title, text, shortened: spans.length > 1, working, current };
   };
   const { approvals, userInputs } = derivePendingThreadRequests(projection);
   const [approval] = approvals;
@@ -59,10 +56,7 @@ function spokenThreadReply(
     ({ role, text }) => role === "assistant" && text.trim() !== "",
   );
   if (last === undefined) return { kind: "none", title, working };
-  // Not the newest active run: that can be a queued one, behind the run that is talking.
-  const messageRuns = projection.runs.filter(({ id }) => id === last.runId);
-  const fromEarlierRun = working && resolveActiveThreadRun({ runs: messageRuns }) === null;
-  return speak("message", last.text, fromEarlierRun);
+  return speak("message", last.text, last.runId === activeRun?.id);
 }
 
 /**
