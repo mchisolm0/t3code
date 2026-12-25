@@ -180,11 +180,18 @@ async function describeAgents(): Promise<string | null> {
       if (await waitUntilLive(id)) live.add(id);
     }),
   );
-  await Promise.race([
-    everyAnswer,
-    new Promise((resolve) => setTimeout(resolve, LAPTOP_ANSWER_WITHIN_MS)),
-  ]);
-  if (live.size === 0 || unansweredLabels().length > 0) await everyAnswer;
+  // Rechecked because a machine reads as offline only once its old socket has failed a probe.
+  await new Promise<void>((resolve) => {
+    const laptopsDueAt = Date.now() + LAPTOP_ANSWER_WITHIN_MS;
+    const finish = () => {
+      clearInterval(recheck);
+      resolve();
+    };
+    const recheck = setInterval(() => {
+      if (Date.now() >= laptopsDueAt && live.size > 0 && unansweredLabels().length === 0) finish();
+    }, 250);
+    void everyAnswer.then(finish);
+  });
   if (live.size === 0) return null;
 
   const { needYou, running, failed } = buildIntentCatalog(
