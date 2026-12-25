@@ -11,16 +11,21 @@ nonisolated enum T3IntentDispatch {
     var ok: Bool
     var message: String?
     var summary: String?
-    var agents: [AgentRow]?
+    var agents: [AgentGroup]?
     var unreachable: String?
   }
 
-  struct AgentRow: Decodable {
+  struct AgentGroup: Decodable {
     enum Status: String, Decodable { case needsYou, running, failed }
 
+    struct Row: Decodable {
+      var title: String
+      var detail: String?
+    }
+
     var status: Status
-    var title: String
-    var detail: String?
+    var heading: String
+    var rows: [Row]
   }
 
   static func perform(_ request: [String: String]) async throws -> String? {

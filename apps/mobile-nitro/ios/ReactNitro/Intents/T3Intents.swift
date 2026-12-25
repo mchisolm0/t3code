@@ -130,17 +130,17 @@ struct CheckAgentsIntent: AppIntent {
     if let live = try? await T3IntentDispatch.reply(to: ["action": "checkAgents"]),
       let message = live.message
     {
-      let rows = live.agents ?? []
+      let groups = live.agents ?? []
       return .result(
         value: message,
         dialog: IntentDialog(full: "\(message)", supporting: "\(live.summary ?? message)"),
-        view: AgentsSnippet(rows: rows, note: rows.isEmpty ? message : live.unreachable)
+        view: AgentsSnippet(groups: groups, note: groups.isEmpty ? message : live.unreachable)
       )
     }
     let catalog = T3IntentCatalog.load()
     let last = Self.summary(catalog.agents, updatedAt: catalog.updatedAt)
     let summary = "T3 Code couldn't reach your environments. Last known status: \(last)"
-    return .result(value: summary, dialog: "\(summary)", view: AgentsSnippet(rows: [], note: summary))
+    return .result(value: summary, dialog: "\(summary)", view: AgentsSnippet(groups: [], note: summary))
   }
 
   static func summary(_ agents: T3IntentCatalog.Agents, updatedAt: String?) -> String {
