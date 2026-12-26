@@ -42,7 +42,6 @@ const catalogProjects = (projects: ReadonlyArray<EnvironmentProject>) =>
       live: new Set([mini, laptop]),
       threads: [],
       projects,
-      projectGroupingMode: "repository",
       startRank: ({ environmentId }) => (environmentId === mini ? 0 : 1),
       scheduledTasks: [],
     },
@@ -65,11 +64,17 @@ describe("buildIntentCatalog", () => {
       project(laptop, "app-laptop", { ...repository("app"), title: "Mobile QA" }),
       project(mini, "app-mini", repository("app")),
       project(laptop, "notes"),
+      project(mini, "api", {
+        ...repository("app"),
+        repositoryIdentity: { ...repository("app").repositoryIdentity, rootPath: "/mini/app" },
+        workspaceRoot: "/mini/app/api",
+        title: "API",
+      }),
     ]);
 
     expect(
       projects.flatMap(({ offered, projectId }) => (offered ? [projectId] : [])).toSorted(),
-    ).toEqual(["app-mini", "notes"]);
+    ).toEqual(["api", "app-mini", "notes"]);
     // A shortcut saved with the other copy still finds its name.
     expect(projects).toContainEqual(
       expect.objectContaining({ projectId: "app-laptop", title: "Mobile QA" }),
