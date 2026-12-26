@@ -62,7 +62,7 @@ describe("buildIntentCatalog", () => {
 
   it("offers a project on several machines once, where a chat can best start", () => {
     const projects = catalogProjects([
-      project(laptop, "app-laptop", repository("app")),
+      project(laptop, "app-laptop", { ...repository("app"), title: "Mobile QA" }),
       project(mini, "app-mini", repository("app")),
       project(laptop, "notes"),
     ]);
@@ -71,6 +71,13 @@ describe("buildIntentCatalog", () => {
       projects.flatMap(({ offered, projectId }) => (offered ? [projectId] : [])).toSorted(),
     ).toEqual(["app-mini", "notes"]);
     // A shortcut saved with the other copy still finds its name.
-    expect(projects).toContainEqual(expect.objectContaining({ projectId: "app-laptop" }));
+    expect(projects).toContainEqual(
+      expect.objectContaining({ projectId: "app-laptop", title: "Mobile QA" }),
+    );
+    const offered = projects.find(({ projectId }) => projectId === "app-mini");
+    expect([offered?.title, ...(offered?.otherTitles ?? [])].toSorted()).toEqual([
+      "Mobile QA",
+      "app",
+    ]);
   });
 });

@@ -64,18 +64,22 @@ struct NewChatIntent: AppIntent {
 
   func perform() async throws -> some IntentResult & ProvidesDialog {
     var project = project
-    if project == nil { project = try await $project.choose("Which project?", name: $projectName) }
+    let asks = project == nil
+    if asks { project = try await $project.choose("Which project?", name: $projectName) }
     guard let project else { throw $project.needsValueError() }
     var message = message ?? ""
     while message.allSatisfy(\.isWhitespace) {
       message = try await $message.requestValue("What should the agent do?")
     }
-    let reply = try await T3IntentDispatch.perform([
+    var request = [
       "action": "newChat",
       "environmentId": project.environmentId,
       "projectId": project.projectId,
       "text": message,
-    ])
+    ]
+    // A saved shortcut names a machine's copy; a spoken answer names only the project.
+    if asks { request["anyCopy"] = "true" }
+    let reply = try await T3IntentDispatch.perform(request)
     return .result(dialog: "\(reply ?? "Started.")")
   }
 }
