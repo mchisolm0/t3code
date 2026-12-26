@@ -40,6 +40,8 @@ export interface IntentCatalog {
     readonly title: string;
     readonly environmentLabel: string;
     readonly offered: boolean;
+    /** What the project is called on its machines, when that differs from `title`. */
+    readonly otherTitles: ReadonlyArray<string>;
   }>;
   readonly scheduledTasks: ReadonlyArray<{
     readonly environmentId: string;
@@ -114,12 +116,15 @@ function offeredProjects(
     const offered = selectGroupDefaultProject(
       copies.filter((project) => source.startRank(project) === best),
     );
+    const titles = new Set(copies.map(({ title }) => title));
+    titles.delete(scope.title);
     return copies.map((project) => ({
       environmentId: project.environmentId,
       projectId: project.id,
-      title: scope.title,
+      title: project === offered ? scope.title : project.title,
       environmentLabel: source.labels.get(project.environmentId) ?? "",
       offered: project === offered,
+      otherTitles: project === offered ? [...titles] : [],
     }));
   });
 }

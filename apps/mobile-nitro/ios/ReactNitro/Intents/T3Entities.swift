@@ -5,9 +5,9 @@ import Foundation
 nonisolated protocol SpokenChoice: AppEntity where ID == String {
   /// Stands for every choice Siri doesn't list.
   static var another: Self { get }
-  static func matching(_ name: String) -> [Self]
   static func recent() -> [Self]
   var title: String { get }
+  var otherTitles: [String] { get }
 }
 
 extension IntentParameter {
@@ -23,8 +23,10 @@ extension IntentParameter {
     if choice.id != Choice.another.id { return choice }
 
     let said = try await name.requestValue("What's it called?")
-    let matches = Choice.matching(said)
-    let exact = matches.filter { t3Letters($0.title) == t3Letters(said) }
+    let spoken = t3Letters(said)
+    let names = { (choice: Choice) in ([choice.title] + choice.otherTitles).map(t3Letters) }
+    let matches = recent.filter { names($0).contains { $0.contains(spoken) } }
+    let exact = matches.filter { names($0).contains(spoken) }
     let found = Array((exact.isEmpty ? matches : exact).prefix(maxListed + 1))
     if found.isEmpty { throw T3IntentError.failed("Nothing in T3 Code is called \(said).") }
     return found.count == 1 ? found[0] : try await requestDisambiguation(among: found, dialog: question)
@@ -78,9 +80,7 @@ extension ThreadEntity: SpokenChoice {
   static let another = ThreadEntity(
     T3IntentCatalog.Thread(environmentId: "", threadId: "", title: "Another thread", environmentLabel: ""))
   static func recent() -> [ThreadEntity] { ThreadEntityQuery().all() }
-  static func matching(_ name: String) -> [ThreadEntity] {
-    recent().filter { t3Matches(name, $0.title) }
-  }
+  var otherTitles: [String] { [] }
 }
 
 nonisolated struct ProjectEntity: AppEntity {
@@ -91,6 +91,7 @@ nonisolated struct ProjectEntity: AppEntity {
   let environmentId: String
   let projectId: String
   let title: String
+  let otherTitles: [String]
   let environmentLabel: String
 
   init(_ project: T3IntentCatalog.Project) {
@@ -98,6 +99,7 @@ nonisolated struct ProjectEntity: AppEntity {
     environmentId = project.environmentId
     projectId = project.projectId
     title = project.title
+    otherTitles = project.otherTitles ?? []
     environmentLabel = project.environmentLabel
   }
 
@@ -132,9 +134,6 @@ extension ProjectEntity: SpokenChoice {
   static let another = ProjectEntity(
     T3IntentCatalog.Project(environmentId: "", projectId: "", title: "Another project", environmentLabel: ""))
   static func recent() -> [ProjectEntity] { ProjectEntityQuery().offered() }
-  static func matching(_ name: String) -> [ProjectEntity] {
-    recent().filter { t3Matches(name, $0.title) }
-  }
 }
 
 nonisolated struct ScheduledTaskEntity: AppEntity {

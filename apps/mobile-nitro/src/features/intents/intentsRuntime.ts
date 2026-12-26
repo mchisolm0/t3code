@@ -1,5 +1,10 @@
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
+import {
+  buildHomeProjectScopes,
+  findHomeProjectScope,
+} from "@t3tools/client-runtime/state/home-project-scopes";
 import { projectHasReadyProvider } from "@t3tools/client-runtime/state/new-thread-project";
+import { isPickableProjectMember } from "@t3tools/client-runtime/state/project-grouping";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { createConfirmLiveShellCommand } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -30,7 +35,7 @@ import {
 import { startCloudAccount } from "../../state/cloud.ts";
 import { startNewChat } from "../../state/newChat.ts";
 import { readThreadCanSteer } from "../../state/threadRun.ts";
-import { preferencesAtom } from "../../state/preferences.ts";
+import { preferencesAtom, readPreferences } from "../../state/preferences.ts";
 import { waitForProject } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
@@ -136,6 +141,8 @@ const IntentRequest = Schema.Union([
     action: Schema.Literal("newChat"),
     environmentId: EnvironmentId,
     projectId: ProjectId,
+    /** The user named the project, not a machine, so any machine's copy will do. */
+    anyCopy: Schema.optionalKey(Schema.Literal("true")),
     text: Schema.String,
   }),
   Schema.Struct({
@@ -203,6 +210,49 @@ async function waitUntilLive(environmentId: EnvironmentId): Promise<boolean> {
     { reportFailure: false },
   );
   return confirmed._tag === "Success" && confirmed.value;
+}
+
+interface ProjectRef {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+}
+
+/** `picked`, or the first of its copies on other machines to answer when `picked`'s does not. */
+async function findLiveCopy(picked: ProjectRef): Promise<ProjectRef | null> {
+  const pickedLive = waitUntilLive(picked.environmentId);
+  // A cold launch has no copies until it reads the saved projects.
+  await Promise.race([pickedLive, waitForProject(picked, LAPTOP_ANSWER_WITHIN_MS)]);
+  const scope = findHomeProjectScope(
+    buildHomeProjectScopes(
+      {
+        projects: appAtomRegistry.get(environmentProjects.projectsAtom),
+        environmentId: null,
+        projectGroupingMode: readPreferences().projectGroupingMode,
+      },
+      m,
+    ),
+    `${picked.environmentId}:${picked.projectId}`,
+  );
+  const others = (scope?.projects ?? []).filter(
+    (project) => isPickableProjectMember(project) && project.environmentId !== picked.environmentId,
+  );
+  // Rejecting lets `Promise.any` pass over a machine that does not answer.
+  const answered = async (live: Promise<boolean>, ref: ProjectRef) => {
+    if (await live) return ref;
+    throw new Error("No answer");
+  };
+  const headStart = Promise.race([
+    pickedLive,
+    new Promise<false>((resolve) => setTimeout(() => resolve(false), LAPTOP_ANSWER_WITHIN_MS)),
+  ]);
+  return Promise.any([
+    answered(pickedLive, picked),
+    ...others.map(async ({ environmentId, id }) => {
+      const live = waitUntilLive(environmentId);
+      await headStart;
+      return answered(live, { environmentId, projectId: id });
+    }),
+  ]).catch(() => null);
 }
 
 /** A background launch has no catalog until storage is read. */
@@ -455,18 +505,29 @@ async function perform(request: IntentRequest, expiresAt: number | undefined): P
       };
       // The project's branches are read over the socket, which a resumed app can hold dead.
       await readCatalog();
-      if (!(await waitUntilLive(request.environmentId))) return projectUnavailable;
+      let target: ProjectRef = request;
+      if (request.anyCopy !== undefined) {
+        const copy = await findLiveCopy(request);
+        if (copy === null) return projectUnavailable;
+        target = copy;
+      } else if (!(await waitUntilLive(request.environmentId))) return projectUnavailable;
+      const { environmentId, projectId } = target;
       const [project, config] = await Promise.all([
-        waitForProject(request),
-        waitForValue(serverEnvironment.configValueAtom(request.environmentId)),
+        waitForProject(target),
+        waitForValue(serverEnvironment.configValueAtom(environmentId)),
       ]);
       if (project === null || config === null) return projectUnavailable;
+      // Siri showed the picked machine, so say when the chat is on another.
+      const projectName =
+        environmentId === request.environmentId
+          ? project.title
+          : `${project.title} (${config.environment.label})`;
       // The composer reads the project's refs first; without them a non-Git project could get
       // its default worktree mode.
       const refs = await waitForValue(
         Atom.map(
           vcsEnvironment.listRefs({
-            environmentId: request.environmentId,
+            environmentId,
             input: { cwd: project.workspaceRoot, limit: 100 },
           }),
           (result) => (AsyncResult.isSuccess(result) ? result.value : null),
@@ -484,8 +545,8 @@ async function perform(request: IntentRequest, expiresAt: number | undefined): P
       const started = await startNewChat({
         draft: {
           threadId,
-          environmentId: request.environmentId,
-          projectId: request.projectId,
+          environmentId,
+          projectId,
           workspaceMode: null,
           baseBranch: null,
           startFromOrigin: null,
@@ -508,23 +569,22 @@ async function perform(request: IntentRequest, expiresAt: number | undefined): P
           return {
             ok: true,
             message: m(
-              msg`Saved a chat in ${{ project: project.title }}. Open ${{ product: "T3 Code" }} to start it.`,
+              msg`Saved a chat in ${{ project: projectName }}. Open ${{ product: "T3 Code" }} to start it.`,
             ),
           };
         }
         return delivery === "sent"
-          ? { ok: true, message: m(msg`Started a chat in ${{ project: project.title }}.`) }
+          ? { ok: true, message: m(msg`Started a chat in ${{ project: projectName }}.`) }
           : { ok: false, message: delivery };
       }
-      if (!started.queued)
-        openAppLink({ kind: "thread", environmentId: request.environmentId, threadId });
+      if (!started.queued) openAppLink({ kind: "thread", environmentId, threadId });
       return {
         ok: true,
         message: started.queued
           ? m(
-              msg`Saved a chat in ${{ project: project.title }}. It starts when the environment connects.`,
+              msg`Saved a chat in ${{ project: projectName }}. It starts when the environment connects.`,
             )
-          : m(msg`Started a chat in ${{ project: project.title }}.`),
+          : m(msg`Started a chat in ${{ project: projectName }}.`),
       };
     }
     case "runScheduledTask": {
