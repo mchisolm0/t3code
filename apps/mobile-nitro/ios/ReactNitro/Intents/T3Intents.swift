@@ -52,16 +52,24 @@ struct NewChatIntent: AppIntent {
   static let description = IntentDescription("Start a new agent chat in a T3 Code project.")
   static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
-  @Parameter(title: "Project") var project: ProjectEntity
+  // Optional so that `perform` asks for them: Siri lists every project for a required one.
+  @Parameter(title: "Project") var project: ProjectEntity?
   @Parameter(title: "Message", inputOptions: String.IntentInputOptions(multiline: true))
-  var message: String
+  var message: String?
+  @Parameter(title: "Project Name") var projectName: String?
 
   static var parameterSummary: some ParameterSummary {
     Summary("Start a chat in \(\.$project) with \(\.$message)")
   }
 
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    if message.allSatisfy(\.isWhitespace) { throw $message.needsValueError() }
+    var project = project
+    if project == nil { project = try await $project.choose("Which project?", name: $projectName) }
+    guard let project else { throw $project.needsValueError() }
+    var message = message ?? ""
+    while message.allSatisfy(\.isWhitespace) {
+      message = try await $message.requestValue("What should the agent do?")
+    }
     let reply = try await T3IntentDispatch.perform([
       "action": "newChat",
       "environmentId": project.environmentId,
@@ -101,13 +109,18 @@ struct ReadReplyIntent: AppIntent {
     "Hear the last message from an agent's thread in T3 Code, or the question it is asking.")
   static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
-  @Parameter(title: "Thread") var thread: ThreadEntity
+  // Optional so that `perform` asks for it: Siri lists every thread for a required one.
+  @Parameter(title: "Thread") var thread: ThreadEntity?
+  @Parameter(title: "Thread Name") var threadName: String?
 
   static var parameterSummary: some ParameterSummary {
     Summary("Read the reply in \(\.$thread)")
   }
 
   func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
+    var thread = thread
+    if thread == nil { thread = try await $thread.choose("Which thread?", name: $threadName) }
+    guard let thread else { throw $thread.needsValueError() }
     let reply = try await T3IntentDispatch.perform([
       "action": "readReply",
       "environmentId": thread.environmentId,

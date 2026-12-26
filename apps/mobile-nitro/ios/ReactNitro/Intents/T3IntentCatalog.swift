@@ -15,6 +15,8 @@ nonisolated struct T3IntentCatalog: Codable, Sendable {
     var projectId: String
     var title: String
     var environmentLabel: String
+    /// Nil in a catalog an older version of the app saved, which listed every project.
+    var offered: Bool?
   }
 
   struct ScheduledTask: Codable, Sendable {
@@ -77,7 +79,12 @@ nonisolated enum T3EntityID {
 }
 
 nonisolated func t3Matches(_ query: String, _ fields: String?...) -> Bool {
-  let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-  if needle.isEmpty { return true }
-  return fields.contains { $0?.localizedCaseInsensitiveContains(needle) == true }
+  let needle = t3Letters(query)
+  return needle.isEmpty || fields.contains { $0.map(t3Letters)?.contains(needle) == true }
+}
+
+/// Siri hears "T3Code" as "T3 code".
+nonisolated func t3Letters(_ text: String) -> String {
+  text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+    .filter { $0.isLetter || $0.isNumber }
 }

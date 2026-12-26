@@ -1,8 +1,22 @@
-import { isPickableProjectMember } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  buildHomeProjectScopes,
+  sortHomeProjectScopes,
+} from "@t3tools/client-runtime/state/home-project-scopes";
+import {
+  isPickableProjectMember,
+  pickableProjectGroups,
+  selectGroupDefaultProject,
+} from "@t3tools/client-runtime/state/project-grouping";
 import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-list";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
+
+import { m, type MessageResolver } from "../../i18n/messages.ts";
 
 /** Matches ios/ReactNitro/Intents/T3IntentCatalog.swift. */
 export interface IntentCatalog {
@@ -19,11 +33,13 @@ export interface IntentCatalog {
     readonly projectTitle?: string;
     readonly environmentLabel: string;
   }>;
+  /** Recent first. Only `offered` ones are listed; the rest name projects saved shortcuts use. */
   readonly projects: ReadonlyArray<{
     readonly environmentId: string;
     readonly projectId: string;
     readonly title: string;
     readonly environmentLabel: string;
+    readonly offered: boolean;
   }>;
   readonly scheduledTasks: ReadonlyArray<{
     readonly environmentId: string;
@@ -43,12 +59,10 @@ export interface IntentCatalogSource {
   /** `agents` counts only these environments' threads; the others' statuses may be old. */
   readonly live: ReadonlySet<EnvironmentId>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
-  readonly projects: ReadonlyArray<{
-    readonly environmentId: EnvironmentId;
-    readonly id: string;
-    readonly title: string;
-    readonly archivedAt?: string | null;
-  }>;
+  readonly projects: ReadonlyArray<EnvironmentProject>;
+  readonly projectGroupingMode: SidebarProjectGroupingMode;
+  /** Orders a project's copies by how likely a chat is to start there; lowest first. */
+  readonly startRank: (project: EnvironmentProject) => number;
   readonly scheduledTasks: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly id: string;
@@ -74,9 +88,46 @@ export function groupAgentThreads(source: Pick<IntentCatalogSource, "live" | "th
 const newestFirst = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
   threads.toSorted((left, right) => (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""));
 
+/** One offered copy per project, as in the app's picker, so Siri doesn't list each machine's. */
+function offeredProjects(
+  source: IntentCatalogSource,
+  resolve: MessageResolver,
+): IntentCatalog["projects"] {
+  const scopes = pickableProjectGroups(
+    sortHomeProjectScopes({
+      scopes: buildHomeProjectScopes(
+        {
+          projects: source.projects.filter(({ environmentId }) => source.labels.has(environmentId)),
+          environmentId: null,
+          projectGroupingMode: source.projectGroupingMode,
+        },
+        resolve,
+      ),
+      threads: source.threads,
+      pendingTasks: [],
+      projectSortOrder: "updated_at",
+    }),
+  );
+  return scopes.flatMap((scope) => {
+    const copies = scope.projects.filter(isPickableProjectMember);
+    const best = Math.min(...copies.map(source.startRank));
+    const offered = selectGroupDefaultProject(
+      copies.filter((project) => source.startRank(project) === best),
+    );
+    return copies.map((project) => ({
+      environmentId: project.environmentId,
+      projectId: project.id,
+      title: scope.title,
+      environmentLabel: source.labels.get(project.environmentId) ?? "",
+      offered: project === offered,
+    }));
+  });
+}
+
 export function buildIntentCatalog(
   source: IntentCatalogSource,
   now: Date,
+  resolve: MessageResolver = m,
 ): Omit<IntentCatalog, "updatedAt"> & { readonly updatedAt?: string } {
   const label = (environmentId: EnvironmentId) => source.labels.get(environmentId);
   const projectTitles = new Map(
@@ -107,20 +158,7 @@ export function buildIntentCatalog(
           environmentLabel: label(thread.environmentId) ?? "",
         };
       }),
-    projects: source.projects.flatMap((project) => {
-      if (!isPickableProjectMember(project)) return [];
-      const environmentLabel = label(project.environmentId);
-      return environmentLabel === undefined
-        ? []
-        : [
-            {
-              environmentId: project.environmentId,
-              projectId: project.id,
-              title: project.title,
-              environmentLabel,
-            },
-          ];
-    }),
+    projects: offeredProjects({ ...source, threads }, resolve),
     scheduledTasks: source.scheduledTasks.flatMap((task) => {
       const environmentLabel = label(task.environmentId);
       return environmentLabel === undefined
