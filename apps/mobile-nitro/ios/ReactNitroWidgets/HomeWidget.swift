@@ -482,9 +482,8 @@ private struct HomeWidgetBody: View {
     case .prompt(let text):
       if let environmentId = item.environmentId, let threadId = item.threadId {
         Button(
-          intent: SendMessageIntent(
-            thread: ThreadEntity(environmentId: environmentId, threadId: threadId, title: item.title),
-            message: text)
+          intent: WidgetSendMessageIntent(
+            environmentId: environmentId, threadId: threadId, message: text)
         ) { label }
         .buttonStyle(.plain)
       } else {
@@ -493,8 +492,7 @@ private struct HomeWidgetBody: View {
     case .runTask(let taskId):
       if let environmentId = item.environmentId {
         Button(
-          intent: RunScheduledTaskIntent(
-            task: ScheduledTaskEntity(environmentId: environmentId, taskId: taskId, title: button.label))
+          intent: WidgetRunScheduledTaskIntent(environmentId: environmentId, taskId: taskId)
         ) { label }
         .buttonStyle(.plain)
       } else {

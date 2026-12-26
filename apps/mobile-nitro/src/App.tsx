@@ -31,7 +31,6 @@ import { SettingsTab } from "./features/settings/SettingsTab.tsx";
 import { installIncomingShareRuntime } from "./features/sharing/incomingShareRuntime.ts";
 import { installAgentThreadRowLayout } from "./features/home/agentThreadRowLayout.ts";
 import { installAppShortcuts } from "./features/shortcuts/appShortcutsRuntime.ts";
-import { installAppIntents } from "./features/intents/intentsRuntime.ts";
 import { GlobalVoiceInputControl } from "./features/voice/GlobalVoiceInputControl.tsx";
 import { UsageAccountScreen } from "./features/usage/UsageAccountScreen.tsx";
 import { UsageScreen } from "./features/usage/UsageScreen.tsx";
@@ -173,7 +172,6 @@ export function App() {
       else void flushComposerDrafts();
     });
     const stopShortcuts = installAppShortcuts();
-    const stopIntents = installAppIntents();
     const stopShares = installIncomingShareRuntime();
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
     const stopAgentRowLayout = installAgentThreadRowLayout();
@@ -187,7 +185,6 @@ export function App() {
       stopDraftFlush();
       stopAgentRowLayout();
       stopShortcuts();
-      stopIntents();
       stopShares();
       stopSplitSync();
     };

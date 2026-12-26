@@ -1,6 +1,6 @@
 import Foundation
 
-/// What JS publishes for intent pickers (`setIntentCatalog`). Read by the app and its extensions.
+/// What JS publishes for intent pickers (`setIntentCatalog`).
 nonisolated struct T3IntentCatalog: Codable, Sendable {
   struct Thread: Codable, Sendable {
     var environmentId: String
@@ -15,6 +15,9 @@ nonisolated struct T3IntentCatalog: Codable, Sendable {
     var projectId: String
     var title: String
     var environmentLabel: String
+    /// Nil in a catalog an older version of the app saved, which listed every project.
+    var offered: Bool?
+    var otherTitles: [String]?
   }
 
   struct ScheduledTask: Codable, Sendable {
@@ -80,4 +83,10 @@ nonisolated func t3Matches(_ query: String, _ fields: String?...) -> Bool {
   let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
   if needle.isEmpty { return true }
   return fields.contains { $0?.localizedCaseInsensitiveContains(needle) == true }
+}
+
+/// Siri hears "T3Code" as "T3 code", so spoken names are compared by their letters.
+nonisolated func t3Letters(_ text: String) -> String {
+  text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+    .filter { $0.isLetter || $0.isNumber }
 }

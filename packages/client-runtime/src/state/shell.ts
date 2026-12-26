@@ -3,12 +3,16 @@ import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./environmentShells.ts";
+import { createRuntimeCommand } from "./runtime.ts";
 
 export interface EnvironmentShellSummary {
   readonly hasSnapshot: boolean;
@@ -161,6 +165,54 @@ export function createEnvironmentShellAtoms<R, E>(
     statusAtom,
     hasSnapshotAtom,
   };
+}
+
+/**
+ * Resolves true once the socket an environment's shell synchronized with answers, so the shell has
+ * every update sent before that. A shell that reads as live is not proof: a suspended iOS app can
+ * lose its socket without a close event, and the shell stays live while a new one connects.
+ */
+export function createConfirmLiveShellCommand<R, E>(
+  runtime: Atom.AtomRuntime<
+    EnvironmentRegistry.EnvironmentRegistry | EnvironmentShells.EnvironmentShells | R,
+    E
+  >,
+) {
+  const reconnect = Effect.gen(function* () {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    // A retry would restart an attempt that is still being set up.
+    if ((yield* SubscriptionRef.get(supervisor.state)).phase !== "connecting") {
+      yield* supervisor.retryNow;
+    }
+  });
+  const confirm = Effect.fn("EnvironmentShell.confirmLive")(function* (
+    environmentId: EnvironmentId,
+  ) {
+    const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+    const shells = yield* EnvironmentShells.EnvironmentShells;
+    yield* registry.run(environmentId, reconnect);
+    return yield* shells.changes(environmentId).pipe(
+      Stream.map(({ status, commandHistory }) =>
+        status === "live" ? commandHistory?.synchronizedSession : undefined,
+      ),
+      Stream.changes,
+      Stream.switchMap((session) =>
+        session === undefined ? Stream.empty : Stream.fromEffect(Effect.option(session.probe)),
+      ),
+      Stream.filter(Option.isSome),
+      Stream.runHead,
+      Effect.map(Option.isSome),
+    );
+  });
+  return createRuntimeCommand(runtime, {
+    label: "environment-data:shell:confirm-live",
+    execute: (input: { readonly environmentId: EnvironmentId; readonly timeoutMs: number }) =>
+      confirm(input.environmentId).pipe(
+        Effect.timeoutOption(input.timeoutMs),
+        Effect.map(Option.getOrElse(() => false)),
+        Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.succeed(false) }),
+      ),
+  });
 }
 
 export {
