@@ -124,7 +124,10 @@ nonisolated struct ProjectEntityQuery: EntityStringQuery {
   }
 
   func entities(matching string: String) async throws -> [ProjectEntity] {
-    offered().filter { t3Matches(string, $0.title, $0.environmentLabel) }
+    offered().filter {
+      t3Matches(string, $0.title, $0.environmentLabel)
+        || $0.otherTitles.contains { t3Matches(string, $0) }
+    }
   }
 
   func suggestedEntities() async throws -> [ProjectEntity] { offered() }

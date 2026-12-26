@@ -14,7 +14,6 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
 
 import { m, type MessageResolver } from "../../i18n/messages.ts";
 
@@ -62,7 +61,6 @@ export interface IntentCatalogSource {
   readonly live: ReadonlySet<EnvironmentId>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly projects: ReadonlyArray<EnvironmentProject>;
-  readonly projectGroupingMode: SidebarProjectGroupingMode;
   /** Orders a project's copies by how likely a chat is to start there; lowest first. */
   readonly startRank: (project: EnvironmentProject) => number;
   readonly scheduledTasks: ReadonlyArray<{
@@ -90,19 +88,28 @@ export function groupAgentThreads(source: Pick<IntentCatalogSource, "live" | "th
 const newestFirst = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
   threads.toSorted((left, right) => (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""));
 
-/** One offered copy per project, as in the app's picker, so Siri doesn't list each machine's. */
+/**
+ * Each group holds one project's copies on every machine. Not the app's own grouping, which can put
+ * different folders of a repository together; a chat must not start in another one.
+ */
+export const groupProjectCopies = (
+  projects: ReadonlyArray<EnvironmentProject>,
+  resolve: MessageResolver = m,
+) =>
+  buildHomeProjectScopes(
+    { projects, environmentId: null, projectGroupingMode: "repository_path" },
+    resolve,
+  );
+
+/** One offered copy per project, so Siri doesn't list each machine's. */
 function offeredProjects(
   source: IntentCatalogSource,
   resolve: MessageResolver,
 ): IntentCatalog["projects"] {
   const scopes = pickableProjectGroups(
     sortHomeProjectScopes({
-      scopes: buildHomeProjectScopes(
-        {
-          projects: source.projects.filter(({ environmentId }) => source.labels.has(environmentId)),
-          environmentId: null,
-          projectGroupingMode: source.projectGroupingMode,
-        },
+      scopes: groupProjectCopies(
+        source.projects.filter(({ environmentId }) => source.labels.has(environmentId)),
         resolve,
       ),
       threads: source.threads,

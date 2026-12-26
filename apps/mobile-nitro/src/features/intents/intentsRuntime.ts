@@ -1,8 +1,5 @@
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
-import {
-  buildHomeProjectScopes,
-  findHomeProjectScope,
-} from "@t3tools/client-runtime/state/home-project-scopes";
+import { findHomeProjectScope } from "@t3tools/client-runtime/state/home-project-scopes";
 import { projectHasReadyProvider } from "@t3tools/client-runtime/state/new-thread-project";
 import { isPickableProjectMember } from "@t3tools/client-runtime/state/project-grouping";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -35,7 +32,6 @@ import {
 import { startCloudAccount } from "../../state/cloud.ts";
 import { startNewChat } from "../../state/newChat.ts";
 import { readThreadCanSteer } from "../../state/threadRun.ts";
-import { preferencesAtom, readPreferences } from "../../state/preferences.ts";
 import { waitForProject } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
@@ -57,6 +53,7 @@ import {
 import {
   buildIntentCatalog,
   groupAgentThreads,
+  groupProjectCopies,
   type IntentCatalogSource,
 } from "./intentCatalog.ts";
 
@@ -102,7 +99,6 @@ const catalogSourceAtom = Atom.make((get): IntentCatalogSource => {
     live,
     threads: get(environmentThreadShells.threadShellsAtom),
     projects: get(environmentProjects.projectsAtom),
-    projectGroupingMode: get(preferencesAtom).projectGroupingMode,
     // Siri may start the chat long after this, so a machine that is always on goes first.
     startRank: ({ environmentId, id }) => {
       const config = configs.get(environmentId);
@@ -219,39 +215,36 @@ interface ProjectRef {
 
 /** `picked`, or the first of its copies on other machines to answer when `picked`'s does not. */
 async function findLiveCopy(picked: ProjectRef): Promise<ProjectRef | null> {
-  const pickedLive = waitUntilLive(picked.environmentId);
-  // A cold launch has no copies until it reads the saved projects.
-  await Promise.race([pickedLive, waitForProject(picked, LAPTOP_ANSWER_WITHIN_MS)]);
-  const scope = findHomeProjectScope(
-    buildHomeProjectScopes(
-      {
-        projects: appAtomRegistry.get(environmentProjects.projectsAtom),
-        environmentId: null,
-        projectGroupingMode: readPreferences().projectGroupingMode,
-      },
-      m,
-    ),
-    `${picked.environmentId}:${picked.projectId}`,
+  // Rejecting lets `Promise.any` pass over a machine that can't start it.
+  const pickedLive = waitUntilLive(picked.environmentId).then((live) => {
+    if (!live) throw new Error("No answer");
+    return picked;
+  });
+  const headStart = new Promise<null>((resolve) =>
+    setTimeout(() => resolve(null), LAPTOP_ANSWER_WITHIN_MS),
   );
-  const others = (scope?.projects ?? []).filter(
-    (project) => isPickableProjectMember(project) && project.environmentId !== picked.environmentId,
-  );
-  // Rejecting lets `Promise.any` pass over a machine that does not answer.
-  const answered = async (live: Promise<boolean>, ref: ProjectRef) => {
-    if (await live) return ref;
-    throw new Error("No answer");
-  };
-  const headStart = Promise.race([
-    pickedLive,
-    new Promise<false>((resolve) => setTimeout(() => resolve(false), LAPTOP_ANSWER_WITHIN_MS)),
-  ]);
+  const answered = await Promise.any([pickedLive, headStart]);
+  if (answered !== null) return answered;
+  // Only now, because a cold launch reads each machine's saved projects one by one.
+  const copies =
+    findHomeProjectScope(
+      groupProjectCopies(appAtomRegistry.get(environmentProjects.projectsAtom)),
+      `${picked.environmentId}:${picked.projectId}`,
+    )?.projects ?? [];
   return Promise.any([
-    answered(pickedLive, picked),
-    ...others.map(async ({ environmentId, id }) => {
-      const live = waitUntilLive(environmentId);
-      await headStart;
-      return answered(live, { environmentId, projectId: id });
-    }),
+    pickedLive,
+    ...copies
+      .filter(
+        (copy) => isPickableProjectMember(copy) && copy.environmentId !== picked.environmentId,
+      )
+      .map(async ({ environmentId, id }) => {
+        if (!(await waitUntilLive(environmentId))) throw new Error("No answer");
+        const config = await waitForValue(serverEnvironment.configValueAtom(environmentId));
+        if (projectHasReadyProvider(true, config ?? undefined, id) === false) {
+          throw new Error("No provider");
+        }
+        return { environmentId, projectId: id };
+      }),
   ]).catch(() => null);
 }
 
