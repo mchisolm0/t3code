@@ -1,4 +1,5 @@
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
+import { projectHasReadyProvider } from "@t3tools/client-runtime/state/new-thread-project";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { createConfirmLiveShellCommand } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -29,11 +30,18 @@ import {
 import { startCloudAccount } from "../../state/cloud.ts";
 import { startNewChat } from "../../state/newChat.ts";
 import { readThreadCanSteer } from "../../state/threadRun.ts";
+import { preferencesAtom } from "../../state/preferences.ts";
 import { waitForProject } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { threadOutboxAtom } from "../../state/threadOutbox.ts";
-import { threadShellSyncAtom, workspaceConnections } from "../../state/threadList.ts";
+import {
+  connectedEnvironmentIdsAtom,
+  environmentOperateScopesAtom,
+  environmentServerConfigsAtom,
+  threadShellSyncAtom,
+  workspaceConnections,
+} from "../../state/threadList.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import {
   environmentProjects,
@@ -81,11 +89,27 @@ const catalogSourceAtom = Atom.make((get): IntentCatalogSource => {
       scheduledTasks.push({ environmentId, id: task.id, title: task.title });
     }
   }
+  const connected = new Set(get(connectedEnvironmentIdsAtom));
+  const operateScopes = get(environmentOperateScopesAtom);
+  const configs = get(environmentServerConfigsAtom);
   return {
     labels,
     live,
     threads: get(environmentThreadShells.threadShellsAtom),
     projects: get(environmentProjects.projectsAtom),
+    projectGroupingMode: get(preferencesAtom).projectGroupingMode,
+    // Siri may start the chat long after this, so a machine that is always on goes first.
+    startRank: ({ environmentId, id }) => {
+      const config = configs.get(environmentId);
+      const ready = projectHasReadyProvider(
+        connected.has(environmentId) && operateScopes.get(environmentId)?.canOperate === true,
+        config,
+        id,
+      );
+      if (ready === null) return 2;
+      if (!ready) return 3;
+      return config?.environment.alwaysOn === false ? 1 : 0;
+    },
     scheduledTasks,
   };
 }).pipe(Atom.withLabel("nitro:intent-catalog-source"));

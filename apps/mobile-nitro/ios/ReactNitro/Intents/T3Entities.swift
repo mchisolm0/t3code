@@ -1,6 +1,36 @@
 import AppIntents
 import Foundation
 
+/// An entity Siri asks the user to pick.
+nonisolated protocol SpokenChoice: AppEntity where ID == String {
+  /// Stands for every choice Siri doesn't list.
+  static var another: Self { get }
+  static func matching(_ name: String) -> [Self]
+  static func recent() -> [Self]
+  var title: String { get }
+}
+
+extension IntentParameter {
+  /// Siri reads every option aloud, so it lists a few and asks for the name of any other.
+  func choose<Choice: SpokenChoice>(_ question: IntentDialog, name: IntentParameter<String?>)
+    async throws -> Choice where Value == Choice?
+  {
+    let maxListed = 4
+    let recent = Choice.recent()
+    if recent.isEmpty { throw T3IntentError.failed("Open T3 Code once so Siri can learn your work.") }
+    let listed = recent.count > maxListed + 1 ? recent.prefix(maxListed) + [.another] : recent[...]
+    let choice = try await requestDisambiguation(among: Array(listed), dialog: question)
+    if choice.id != Choice.another.id { return choice }
+
+    let said = try await name.requestValue("What's it called?")
+    let matches = Choice.matching(said)
+    let exact = matches.filter { t3Letters($0.title) == t3Letters(said) }
+    let found = Array((exact.isEmpty ? matches : exact).prefix(maxListed + 1))
+    if found.isEmpty { throw T3IntentError.failed("Nothing in T3 Code is called \(said).") }
+    return found.count == 1 ? found[0] : try await requestDisambiguation(among: found, dialog: question)
+  }
+}
+
 nonisolated struct ThreadEntity: AppEntity {
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "Thread"
   static let defaultQuery = ThreadEntityQuery()
@@ -25,10 +55,10 @@ nonisolated struct ThreadEntity: AppEntity {
 }
 
 nonisolated struct ThreadEntityQuery: EntityStringQuery {
-  private func all() -> [ThreadEntity] { T3IntentCatalog.load().threads.map(ThreadEntity.init) }
+  func all() -> [ThreadEntity] { T3IntentCatalog.load().threads.map(ThreadEntity.init) }
 
   func entities(for identifiers: [ThreadEntity.ID]) async throws -> [ThreadEntity] {
-    T3EntityID.resolve(identifiers, known: all()) {
+    T3EntityID.resolve(identifiers, known: all() + [.another]) {
       ThreadEntity(
         T3IntentCatalog.Thread(environmentId: $0, threadId: $1, title: "Thread", environmentLabel: ""))
     }
@@ -43,6 +73,15 @@ nonisolated struct ThreadEntityQuery: EntityStringQuery {
 
 @available(iOS 18.0, *)
 extension ThreadEntity: IndexedEntity {}
+
+extension ThreadEntity: SpokenChoice {
+  static let another = ThreadEntity(
+    T3IntentCatalog.Thread(environmentId: "", threadId: "", title: "Another thread", environmentLabel: ""))
+  static func recent() -> [ThreadEntity] { ThreadEntityQuery().all() }
+  static func matching(_ name: String) -> [ThreadEntity] {
+    recent().filter { t3Matches(name, $0.title) }
+  }
+}
 
 nonisolated struct ProjectEntity: AppEntity {
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "Project"
@@ -68,20 +107,34 @@ nonisolated struct ProjectEntity: AppEntity {
 }
 
 nonisolated struct ProjectEntityQuery: EntityStringQuery {
-  private func all() -> [ProjectEntity] { T3IntentCatalog.load().projects.map(ProjectEntity.init) }
+  /// One per project. A saved shortcut may use a copy on another machine.
+  func offered() -> [ProjectEntity] {
+    T3IntentCatalog.load().projects.filter { $0.offered ?? true }.map(ProjectEntity.init)
+  }
 
   func entities(for identifiers: [ProjectEntity.ID]) async throws -> [ProjectEntity] {
-    T3EntityID.resolve(identifiers, known: all()) {
+    T3EntityID.resolve(
+      identifiers, known: T3IntentCatalog.load().projects.map(ProjectEntity.init) + [.another]
+    ) {
       ProjectEntity(
         T3IntentCatalog.Project(environmentId: $0, projectId: $1, title: "Project", environmentLabel: ""))
     }
   }
 
   func entities(matching string: String) async throws -> [ProjectEntity] {
-    all().filter { t3Matches(string, $0.title, $0.environmentLabel) }
+    offered().filter { t3Matches(string, $0.title, $0.environmentLabel) }
   }
 
-  func suggestedEntities() async throws -> [ProjectEntity] { all() }
+  func suggestedEntities() async throws -> [ProjectEntity] { offered() }
+}
+
+extension ProjectEntity: SpokenChoice {
+  static let another = ProjectEntity(
+    T3IntentCatalog.Project(environmentId: "", projectId: "", title: "Another project", environmentLabel: ""))
+  static func recent() -> [ProjectEntity] { ProjectEntityQuery().offered() }
+  static func matching(_ name: String) -> [ProjectEntity] {
+    recent().filter { t3Matches(name, $0.title) }
+  }
 }
 
 nonisolated struct ScheduledTaskEntity: AppEntity {
