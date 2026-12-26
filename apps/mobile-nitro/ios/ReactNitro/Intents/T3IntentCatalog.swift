@@ -40,7 +40,7 @@ nonisolated struct T3IntentCatalog: Codable, Sendable {
   var projects: [Project] = []
   var scheduledTasks: [ScheduledTask] = []
 
-  static let appGroup = "group.com.t3tools.nitrotrial"
+  static let appGroup = Bundle.main.object(forInfoDictionaryKey: "APP_GROUP") as! String
   static let storageKey = "t3.intents.catalog"
 
   static func load() -> T3IntentCatalog {
